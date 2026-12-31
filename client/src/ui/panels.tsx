@@ -71,7 +71,7 @@ function FullPanel() {
       <ol>
         <li><Icon n="share" /><span>In Safari, tap <b>Share</b>. If you cannot see it, tap the three dots first.</span></li>
         <li><Icon n="plus" /><span>Choose <b>Add to Home Screen</b>, then <b>Add</b>.</span></li>
-        <li><Icon n="flag" /><span>Start <b>Stampede</b> from your home screen{s && !offline.value ? <> and join room <b>{s.code}</b> again</> : null}.</span></li>
+        <li><Icon n="flag" /><span>Start <b>Game Shelf</b> from your home screen{s && !offline.value ? <> and join room <b>{s.code}</b> again</> : null}.</span></li>
       </ol>
       <p class="note">Opened this from a chat app? Open the link in Safari first.</p>
     </div>

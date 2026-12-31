@@ -92,10 +92,11 @@ export function TitleScreen() {
           <Btn kind="teal" icon="flag" label="Join" sub="With a 4 letter code" onClick={() => set('join')} />
           <Btn icon="bot" label="Practice" sub="Alone or with bots" onClick={() => { named(); game.solo(); }} />
         </div>
-        <div class="small">
+        <div class="small wraps">
           <Btn icon="help" label="How to play" cls={settings.value.seenHelp ? '' : 'new'} onClick={() => openPanel('help')} />
           <Btn icon="gear" label="Settings" onClick={() => openPanel('settings')} />
           <FullBtn />
+          <Btn icon="back" label="All games" onClick={() => { location.href = '/'; }} />
         </div>
       </div>
     </div>

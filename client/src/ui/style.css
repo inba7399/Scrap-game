@@ -86,7 +86,7 @@ body { margin: 0; height: 100%; overflow: hidden; background: var(--navy); overs
 .logo { display: block; width: 100%; height: auto; overflow: visible; }
 .tag { margin-top: .5rem !important; padding-left: 1.2rem !important; font-size: var(--t2); text-shadow: 0 2px 0 var(--ink), 0 0 6px var(--ink); }
 .menu { display: grid; grid-template-columns: minmax(0, 1fr); gap: .7rem; min-width: 0; } #ui .menu .btn { width: 100%; justify-content: flex-start; } #ui .menu .btn.big { padding-left: .7rem; }
-.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .7rem; } .small { display: flex; gap: .7rem; } #ui .small .btn { width: auto; flex: 1; }
+.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .7rem; } .small { display: flex; gap: .7rem; } #ui .small .btn { width: auto; flex: 1; } .small.wraps { flex-wrap: wrap; } #ui .small.wraps .btn { flex: 1 1 auto; }
 .name { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: .6rem; padding: 4px 4px 4px 12px; background: rgb(13 15 23 / .8); border-radius: 7px; } .name label { font-size: var(--t1); } #ui .name .btn { width: auto; }
 #ui input[type="text"] { width: 100%; min-width: 0; height: 44px; padding: 0 .7rem; font: 700 max(16px, 1.15rem)/1 var(--face); font-stretch: 80%; color: #1c2231; background: var(--cream); border: 3px solid var(--ink); border-radius: 5px; box-shadow: inset 0 3px 0 #cbbd9d; outline: none; -webkit-user-select: text; user-select: text; }
 #ui input[type="text"]:focus { border-color: var(--ink); box-shadow: inset 0 3px 0 #cbbd9d, 0 0 0 3px var(--teal); } #ui input::placeholder { color: #7b7565; font-weight: 500; }

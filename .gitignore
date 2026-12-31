@@ -7,3 +7,7 @@ __pycache__/
 
 # Original art sheets: kept on this PC, the game does not need them
 art/ref/
+
+# Raw exports of the kart models: made again by art/kart/common/build.py, the packed files are in client/public/kart
+art/out/kart/
+art/out/business/

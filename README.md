@@ -1,4 +1,56 @@
-# Scrapyard Stampede (working title)
+# Game Shelf
+
+Party games for 1 to 6 players in the browser, on PC and phones. The first page is a shelf: pick a game, play, come back.
+
+| Address | Game | What it is |
+|---|---|---|
+| `/stampede` | Scrapyard Stampede | build the course together, then race it (3D platformer) |
+| `/kart` | Patchwork Prix | toy karts with rockets and shields race through a house (3D kart racer) |
+| `/business` | Indian Business | buy cities, build hotels, trade; the richest one wins (3D board game, 1 to 4 players) |
+
+Old invite links (`/#ABCD`) still open the first game. One server and one port run all three.
+
+# Indian Business
+
+The Indian trading board game on a wooden table: 40 spaces, 24 cities with their monuments, six companies, houses, hotels, auctions, mortgages, trades, jail, club and rest house. For 1 to 4 people; bots fill the free seats.
+
+- **Online:** one player opens a table, the others type the 4-letter code or open the invite link. Whoever loses the connection gets the seat back; a bot plays on meanwhile.
+- **On this device:** alone against bots, or 2 to 4 people who pass the device round. A game that was left can be continued ("Go on").
+- **Length:** until one player is left (about an hour with four), or 30, 45, 60 or 90 minutes, then the richest wins.
+- **PC:** Space does the next step, M my deeds, T trade, B build, L history, V whole board, Esc back; drag and mouse wheel move the view. **Phone:** upright or sideways, tap a space to see its title deed, two fingers to zoom.
+
+How it is made: `docs/business.md` (rules, board, look, budgets, where is what). Prices, rents and cards: `shared/business/board.ts` and `cards.ts`; `tests/business-numbers.test.ts` measures how long games take with them. Test bench while `npm run dev` runs: `http://localhost:5180/businesslab.html?state=mid` (also `&play=bots`, `?model=places.agra`), screens with made-up data: `/business?demo=buy`.
+
+# Patchwork Prix
+
+Seven big tracks through a miniature world around the house: a cardboard meadow, the playroom, the piano parlor, the kitchen, the clockmaker's bench, the tinkerer's lab and the attic. Six racers, six karts, twelve power-ups. Drift through a bend, let go when the sparks change colour and you get a boost; press the drift button at the top of a jump for a trick.
+
+| | Steer | Gas / brake | Drift, hop, trick | Use power-up | Look back |
+|---|---|---|---|---|---|
+| Keyboard | A D or left, right | W S or up, down | Space or Shift | E or Enter | Q or C |
+| Controller | left stick or D-pad | right / left trigger, or bottom / right button | shoulder buttons | left button | top button |
+| Phone | tilt it like a steering wheel, or stick, or arrows | by itself | big button | item button | small button |
+
+- Look back while using a power-up to send it the other way: rockets backwards, jam forwards.
+- Press gas just when the third start light comes on for a flying start; much earlier and the wheels spin. On phones hold the drift button instead.
+- Tilt steering needs an `https` address (Render has one). iPhones ask for permission once: "Turn on tilt steering" on the first screen. If it is refused or missing, the stick takes over. Sensitivity and direction are in the settings.
+- "On this device" plays against bots without a connection. Rooms: one player creates, the others type the 4-letter code or open the invite link. Bots fill free places.
+
+Cups of 1, 3 or 5 races, three speeds, power-ups on or off, bots from easy to hard.
+
+How it is made: `docs/kart.md` (rules for everybody who works on it) and `docs/kart-levels.md` (tracks).
+
+| Folder | What |
+|---|---|
+| `shared/kart/` | driving, contact, power-ups, bots, tracks, rooms; the same code on the server and in the browser |
+| `client/src/kart/view/` | picture: patterns, roads, scenery, karts, effects, camera |
+| `client/src/kart/themes/`, `art/kart/` | the dress of each world and its models (built by scripts, no downloads) |
+| `client/src/kart/{ui,input,net}/`, `audio.ts` | screens, tilt and touch, connection, sound (made in code, no recordings) |
+| `client/src/hub/`, `client/src/boot.ts` | the shelf |
+
+Test benches while `npm run dev` runs: `http://localhost:5180/kartlab.html?track=meadow&u=3&cam=chase` for a track, `?model=karts.boiler` for a model, `/kart?auto` lets a bot drive for you. `node tools/kart-pictures.mjs` renews the pictures of the tracks in the menus.
+
+# Scrapyard Stampede
 
 A 3D party platformer for 1 to 6 players in the browser. Everybody adds one part to the course, then everybody races it. Make it too easy and nobody scores. Make it too hard and nobody gets home.
 
@@ -61,7 +113,7 @@ How the network play works: 60 steps per second on both sides. Every trap is a f
 
 ## Put it online (Render)
 
-The game is one Node web service: it serves the page and the WebSocket (`/ws`) from the same address, so nothing else is needed. `render.yaml` holds the settings.
+Both games are one Node web service: it serves the pages and the WebSockets (`/ws`, `/ws/kart`) from the same address, so nothing else is needed. `render.yaml` holds the settings.
 
 1. Put this folder in a GitHub repository (a private one is fine). `node_modules` and `dist` stay out, see `.gitignore`.
 2. On render.com: **New > Blueprint**, connect GitHub, pick the repository, **Apply**.
