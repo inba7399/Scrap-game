@@ -25,6 +25,10 @@ const listeners = new Set<() => void>();
 export const onDevice = (f: () => void) => { listeners.add(f); return () => listeners.delete(f); };
 const use = (k: typeof lastUsed, pad = -1) => { if (k === lastUsed && (k !== 'pad' || pad === lastPad)) return; lastUsed = k; if (k === 'pad') lastPad = pad; listeners.forEach((f) => f()); };
 
+/** Somebody is moving things right now, so the picture should be smooth. */
+let movedAt = -1e9;
+export const busy = () => performance.now() - movedAt < 1200;
+for (const k of ['pointerdown', 'pointermove', 'keydown'] as const) addEventListener(k, () => { movedAt = performance.now(); }, { capture: true, passive: true });
 addEventListener('keydown', (e) => {
   if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab', 'Slash'].includes(e.code)) e.preventDefault();
@@ -81,7 +85,7 @@ export function poll() {
     fresh[p.index] = p.buttons.map((b) => b.pressed);
     const q = now[p.index]!, i = fresh[p.index]!.findIndex((v, k) => v && !raw[p.index]?.[k]);
     if (i >= 0 && listen && raw[p.index]) { heard = performance.now(); listen(p, i); }
-    if (i >= 0 || Math.abs(q.x) > 0.5 || Math.abs(q.y) > 0.5) use('pad', p.index);
+    if (i >= 0 || Math.abs(q.x) > 0.5 || Math.abs(q.y) > 0.5) { movedAt = performance.now(); use('pad', p.index); }
   }
   raw = fresh;
 }

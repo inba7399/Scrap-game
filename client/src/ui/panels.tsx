@@ -2,6 +2,8 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { PartId } from '../../../shared/catalog.ts';
 import { ST } from '../../../shared/sim.ts';
+import { handheld, pace } from '../device.ts';
+import type { Rate } from '../pace.ts';
 import { brandOf, pads, setListen, type Action } from '../input/input.ts';
 import { device, line, mine, offline, panel, pictures, progress, room, setSettings, settings, type Quality } from '../store.ts';
 import { Btn, Choice, FullBtn, Slider, Toggle, canFull, closePanel, cx, game, goFull, openPanel, phoneLike, shareRoom, useFocus, useFull } from './bits.tsx';
@@ -77,6 +79,7 @@ function FullPanel() {
 }
 
 const QUALITY: { v: Quality; t: string }[] = [{ v: 'auto', t: 'Automatic' }, { v: 'low', t: 'Low' }, { v: 'medium', t: 'Medium' }, { v: 'high', t: 'High' }];
+const RATE: { v: Rate; t: string }[] = [{ v: 'full', t: 'Highest' }, { v: '60', t: '60 FPS' }, { v: '30', t: '30 FPS' }];
 type Tab = 'sound' | 'picture' | 'touch' | 'pad';
 const TABS: { v: Tab; t: string; icon: IconName }[] = [{ v: 'sound', t: 'Sound', icon: 'sound' }, { v: 'picture', t: 'Picture', icon: 'screen' }, { v: 'touch', t: 'Touch', icon: 'hand' }, { v: 'pad', t: 'Controller', icon: 'pad' }];
 function SettingsPanel() {
@@ -93,10 +96,11 @@ function SettingsPanel() {
             <Toggle label="Vibration" value={q.rumble} set={(rumble) => setSettings({ rumble })} />
           </> : tab === 'picture' ? <>
             <Choice label="Quality" value={q.quality} options={QUALITY} set={(quality) => setSettings({ quality })} />
+            {handheld ? <Choice label="Frame rate" value={q.rate} options={RATE} set={(rate) => { pace.limit = Infinity; setSettings({ rate }); }} /> : null}
             <Toggle label="Always sprint" value={q.autoSprint} set={(autoSprint) => setSettings({ autoSprint })} />
             <Toggle label="Screen shake" value={q.shake} set={(shake) => setSettings({ shake })} />
             {canFull() ? <Toggle label="Full screen" value={full} set={(v) => void goFull(v)} /> : <FullBtn />}
-            <p class="note">If the race stutters, choose Low.</p>
+            <p class="note">{handheld ? 'Phone gets warm? 30 FPS keeps it coolest, then 60. Low quality helps too.' : 'If the race stutters, choose Low.'}</p>
           </> : tab === 'touch' ? <>
             <Slider label="Button size" value={q.touchSize} min={0.7} max={1.7} show={(v) => `${Math.round(v * 100)}%`} set={(touchSize) => setSettings({ touchSize })} />
             <Toggle label="Left-handed" value={q.touchFlip} set={(touchFlip) => setSettings({ touchFlip })} />

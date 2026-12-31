@@ -27,6 +27,8 @@ One player creates a room, the others type the 4-letter code or open the invite 
 
 Controllers: pair a PlayStation, Xbox or other Bluetooth controller with the phone or PC first, then press any button in the game. Some browsers only allow controllers on `localhost` or on an `https` address, so on a phone that opens the plain Wi-Fi address a controller may stay silent. A hosted `https` address solves that.
 
+Phones and tablets are recognised and get a lighter picture: the race runs at the full rate of the screen (up to 144 a second), menus and building at 30, and only the lamps and shadows that are in view are worked out. If a phone cannot keep up, the game goes to 60, then to a simpler picture, then to 30. Settings > Picture > Frame rate sets a limit by hand. On a PC nothing of this applies. The code: `client/src/device.ts`, `client/src/pace.ts`, `HAND` in `client/src/view/gl.ts`.
+
 ## Put it on the internet
 
 It is one Node program with one port, for pages and for the game connection (`/ws`):
@@ -53,7 +55,7 @@ Any host that runs Node 22 with WebSockets will do. Hosts for static pages only 
 | `client/src/net/`, `input/` | prediction and clock; keyboard, controllers, touch |
 | `art/` | model sources: `parts` and `kit` (Sculta), `characters` (Blender), see `art/CONTRACT.md` |
 
-Models: `bash art/build-parts.sh`, `bash art/build-kit.sh`, Blender for `art/characters/build.py`, then `node tools/build-models.mjs parts|kit|characters` (characters with `--keep-nodes`).
+Models: `bash art/build-parts.sh`, `bash art/build-kit.sh`, Blender for `art/characters/build.py`, then `node tools/build-models.mjs parts|kit|characters` (characters with `--keep-nodes`). After that, with the game running, `node tools/build-pictures.mjs` renews the menu pictures that phones load.
 
 How the network play works: 60 steps per second on both sides. Every trap is a function of time, so all players see the same saw at the same moment. Your own runner reacts at once and the server checks it; the others are shown a moment later, smoothly.
 

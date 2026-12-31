@@ -1,6 +1,7 @@
 /** The look: flat colours, painted light in three steps, ink lines around everything, glow and mist.
  *  One pass writes colour + surface direction, a second one draws the ink from the differences. */
 import * as THREE from 'three';
+import { handheld, tablet } from '../device.ts';
 
 // Colours are used exactly as they are written down.
 THREE.ColorManagement.enabled = false;
@@ -35,6 +36,7 @@ export const U = {
   uTime: { value: 0 }, tPaint: { value: null as THREE.Texture | null }, tShadow: { value: null as THREE.Texture | null }, uShadowM: { value: new THREE.Matrix4() }, uShadowOn: { value: 0 }, uShadowPx: { value: 1 / 1024 },
   uSun: { value: new THREE.Vector3(-0.42, 0.72, 0.62).normalize() }, uKey: { value: new THREE.Color() }, uShade: { value: new THREE.Color() }, uFog: { value: new THREE.Color() }, uMist: { value: new THREE.Color() }, uMistY: { value: -2 }, uLift: { value: 0 },
   uLightP: { value: Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector4(0, -999, 0, 1)) }, uLightC: { value: Array.from({ length: MAX_LIGHTS }, () => new THREE.Color(0, 0, 0)) },
+  /** Phones only: how many of the lamps reach into the picture, and whether only the shadow map is being drawn. */ uLights: { value: MAX_LIGHTS }, uPlain: { value: 0 },
 };
 
 const VERT = /* glsl */ `
@@ -71,10 +73,21 @@ uniform mat4 uShadowM;
 uniform vec3 uSun, uKey, uShade, uFog, uMist;
 uniform vec4 uTint, uLightP[${MAX_LIGHTS}];
 uniform vec3 uLightC[${MAX_LIGHTS}];
+#ifdef PHONE
+uniform int uLights; uniform float uPlain;
+#endif
 #ifdef TINTS
 varying vec4 vTint;
 #endif
 varying vec3 vN; varying vec3 vW; varying vec3 vO; varying vec4 vC;
+#ifdef PHONE
+#define LAMPS uLights
+// A side that faces away from the moon is dark already, and the city far behind gets no shadow of the course.
+#define SHADOW (sun > 0.3 && vW.z > -9.0 ? shadowAt(vW, n) : 1.0)
+#else
+#define LAMPS ${MAX_LIGHTS}
+#define SHADOW shadowAt(vW, n)
+#endif
 float shadowAt(vec3 w, vec3 n) {
   if (uShadowOn < 0.5) return 1.0;
   vec4 p = uShadowM * vec4(w + n * 0.06, 1.0); vec3 q = p.xyz / p.w * 0.5 + 0.5;
@@ -84,7 +97,13 @@ float shadowAt(vec3 w, vec3 n) {
   return s * 0.25;
 }
 void main() {
+  #ifdef PHONE
+  // The shadow map needs depth only, no paint. And "discard" costs a phone its quick way to skip hidden surfaces, so only see-through things have it.
+  if (uPlain > 0.5) { oCol = vec4(0.0); oNor = vec4(0.0); return; }
+  #endif
+  #if !defined(PHONE) || defined(DITHER)
   if (uDither > 0.0) { ivec2 c = ivec2(gl_FragCoord.xy) / 2; if (float((c.x + c.y * 2) % 4) * 0.25 + 0.05 < uDither) discard; }
+  #endif
   vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n;
   int kind = int(vC.a * 255.0 / 16.0);
   vec3 base = vC.rgb;
@@ -104,12 +123,12 @@ void main() {
   else if (kind == 9) { base = mix(base, vec3(0.85, 0.95, 1.0), step(0.5, fract((p.x + p.y) * 0.9)) * 0.22); }
   else if (kind == 10) { base *= 0.90 + small.a * 0.22; base = mix(base, base * 0.6, small.b * 0.7); }
   // Light in three painted steps
-  float sun = dot(n, uSun) * 0.5 + 0.5, sh = shadowAt(vW, n), v = sun * mix(mix(0.62, 0.92, min(1.0, uRim * 1.8)), 1.0, sh) + stroke * 0.07;
+  float sun = dot(n, uSun) * 0.5 + 0.5, sh = SHADOW, v = sun * mix(mix(0.62, 0.92, min(1.0, uRim * 1.8)), 1.0, sh) + stroke * 0.07;
   float lit = smoothstep(0.66, 0.70, v), mid = smoothstep(0.36, 0.41, v);
   vec3 light = mix(uShade, mix(uShade * 0.45 + uKey * 0.52, uKey, lit), mid);
   light += vec3(0.10, 0.09, 0.07) * smoothstep(0.7, 0.9, n.y) * (0.4 + 0.6 * sh);
   vec3 lamp = vec3(0.0);
-  for (int i = 0; i < ${MAX_LIGHTS}; i++) {
+  for (int i = 0; i < LAMPS; i++) {
     vec3 d = uLightP[i].xyz - vW; float r = length(d) / uLightP[i].w; if (r > 1.0) continue;
     float k = (1.0 - r) * (1.0 - r) * (0.45 + 0.55 * max(0.0, dot(n, d) / max(0.001, length(d)))); k += stroke * 0.10 * k;
     lamp += uLightC[i] * (floor(k * 6.0 + 0.5) / 6.0 * 0.6 + k * 0.4);
@@ -131,11 +150,11 @@ void main() {
   oNor = vec4(vn.xy * 0.5 + 0.5, id, (1.0 - max(far * 0.92, low * 0.7)) * (1.0 - uRim)); // small busy things get thinner lines inside, full ones around
 }`;
 
-export interface InkOptions { bones?: number; tints?: boolean; rim?: number; flat?: number; double?: boolean }
+export interface InkOptions { bones?: number; tints?: boolean; rim?: number; flat?: number; double?: boolean; dither?: number }
 /** The one material for solid things. */
 export function ink(o: InkOptions = {}): THREE.ShaderMaterial {
-  const defines: Record<string, string | number> = {}; if (o.bones) defines.BONES = o.bones; if (o.tints) defines.TINTS = 1;
-  return new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, defines, vertexShader: VERT, fragmentShader: FRAG, side: o.double ? THREE.DoubleSide : THREE.FrontSide, uniforms: { ...U, uDither: { value: 0 }, uRim: { value: o.rim ?? 0 }, uFlat: { value: o.flat ?? 0 }, uTint: { value: new THREE.Vector4(1, 1, 1, 0) }, ...(o.bones ? { uBones: { value: Array.from({ length: o.bones }, () => new THREE.Matrix4()) } } : {}) } });
+  const defines: Record<string, string | number> = {}; if (o.bones) defines.BONES = o.bones; if (o.tints) defines.TINTS = 1; if (handheld) { defines.PHONE = 1; if (o.dither) defines.DITHER = 1; }
+  return new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, defines, vertexShader: VERT, fragmentShader: FRAG, side: o.double ? THREE.DoubleSide : THREE.FrontSide, uniforms: { ...U, uDither: { value: o.dither ?? 0 }, uRim: { value: o.rim ?? 0 }, uFlat: { value: o.flat ?? 0 }, uTint: { value: new THREE.Vector4(1, 1, 1, 0) }, ...(o.bones ? { uBones: { value: Array.from({ length: o.bones }, () => new THREE.Matrix4()) } } : {}) } });
 }
 
 const PLAIN = /* glsl */ `varying vec3 vW; varying vec2 vUv; void main() { vUv = uv; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
@@ -176,10 +195,15 @@ export const liquid = (a: string, b: string, glow: number) => new THREE.ShaderMa
 const QUAD_V = /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 const pass = (fragmentShader: string, uniforms: Record<string, THREE.IUniform>, blending: THREE.Blending = THREE.NoBlending) => new THREE.ShaderMaterial({ vertexShader: QUAD_V, fragmentShader, uniforms, depthTest: false, depthWrite: false, blending });
 
-export interface Quality { scale: number; samples: number; shadow: number; bloom: boolean }
-export const QUALITY: Record<'low' | 'medium' | 'high', Quality> = {
+export interface Quality { scale: number; samples: number; shadow: number; bloom: boolean; /** Phones: never more pixels than this, whatever the screen has. */ pixels?: number }
+const PC: Record<'low' | 'medium' | 'high', Quality> = {
   low: { scale: 0.85, samples: 0, shadow: 0, bloom: false }, medium: { scale: 1.75, samples: 0, shadow: 1024, bloom: true }, high: { scale: 2, samples: 4, shadow: 2048, bloom: true },
 };
+const big = tablet ? 1.7 : 1;
+const HAND: typeof PC = {
+  low: { scale: 1.25, samples: 0, shadow: 0, bloom: false, pixels: 0.4e6 * big }, medium: { scale: 1.5, samples: 0, shadow: 512, bloom: true, pixels: 0.72e6 * big }, high: { scale: 1.75, samples: 0, shadow: 1024, bloom: true, pixels: 1.1e6 * big },
+};
+export const QUALITY = handheld ? HAND : PC;
 
 export class Pipeline {
   readonly r: THREE.WebGLRenderer; q: Quality = QUALITY.medium; w = 1; h = 1;
@@ -212,7 +236,7 @@ export class Pipeline {
   readonly over = { tDepth: { value: null as THREE.Texture | null }, uRes: { value: new THREE.Vector2() }, uTime: U.uTime };
 
   constructor(canvas: HTMLCanvasElement) {
-    this.r = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, stencil: false, depth: false, powerPreference: 'high-performance' });
+    this.r = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, stencil: false, depth: false, powerPreference: handheld ? 'default' : 'high-performance' });
     this.r.outputColorSpace = THREE.LinearSRGBColorSpace; this.r.autoClear = false; this.r.info.autoReset = false;
     U.tPaint.value = paintTexture(); U.tShadow.value = this.one; this.quad.frustumCulled = false; this.qs.add(this.quad);
   }
@@ -221,7 +245,7 @@ export class Pipeline {
     t.depthTexture = new THREE.DepthTexture(w, h, THREE.UnsignedIntType); t.textures[1]!.minFilter = t.textures[1]!.magFilter = THREE.NearestFilter; return t;
   }
   size(cssW: number, cssH: number, q: Quality) {
-    const s = q.scale <= 1 ? q.scale : Math.min(q.scale, Math.max(q.samples ? 1.5 : 1, devicePixelRatio)), w = Math.max(2, Math.round(cssW * s)), h = Math.max(2, Math.round(cssH * s));
+    const s = q.pixels ? Math.max(0.6, Math.min(q.scale, devicePixelRatio, Math.sqrt(q.pixels / (cssW * cssH)))) : q.scale <= 1 ? q.scale : Math.min(q.scale, Math.max(q.samples ? 1.5 : 1, devicePixelRatio)), w = Math.max(2, Math.round(cssW * s)), h = Math.max(2, Math.round(cssH * s));
     if (w === this.w && h === this.h && q === this.q && this.g) return;
     this.q = q; this.w = w; this.h = h; this.r.setPixelRatio(1); this.r.setSize(w, h, false);
     this.g?.dispose(); this.g?.depthTexture?.dispose(); this.b1?.dispose(); this.b2?.dispose(); this.sh?.dispose(); this.sh = null;
@@ -236,15 +260,27 @@ export class Pipeline {
     const c = this.sunCam, s = Math.max(w, h) * 0.62 + 5; c.left = -s; c.right = s; c.top = s; c.bottom = -s; c.position.set(x, y, 0).addScaledVector(U.uSun.value, 60); c.lookAt(x, y, 0); c.updateProjectionMatrix(); c.updateMatrixWorld(); c.layers.set(1);
     U.uShadowM.value.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse); this.frame = 0;
   }
+  /** Phones: the shadow map covers only what the camera sees, in steps of whole shadow pixels so that nothing crawls. */
+  follow(x: number, y: number, w: number, h: number) {
+    // About 30 new shadows a second are enough, however fast the screen is.
+    const t = performance.now(); this.fresh = this.frame === 0 || t - this.sunT > 30; if (!this.sh || !this.fresh) return; this.sunT = t;
+    const c = this.sunCam, R = this.axis[0]!.setFromMatrixColumn(c.matrixWorld, 0), V = this.axis[1]!.setFromMatrixColumn(c.matrixWorld, 1), D = this.axis[2]!.setFromMatrixColumn(c.matrixWorld, 2);
+    // The visible slice of the course as a box, seen from the moon; its size changes in steps too.
+    const reach = (a: THREE.Vector3) => (Math.abs(a.x) * w) / 2 + (Math.abs(a.y) * h) / 2 + Math.abs(a.z) * 5, s = 1.25 ** Math.ceil(Math.log(Math.max(reach(R), reach(V)) + 1.5) / Math.log(1.25)), px = (2 * s) / this.q.shadow, P = this.axis[3]!.set(x, y, -2);
+    const a = Math.round(P.dot(R) / px) * px, b = Math.round(P.dot(V) / px) * px, d = P.dot(D) + 60; c.left = -s; c.right = s; c.top = s; c.bottom = -s;
+    c.position.set(0, 0, 0).addScaledVector(R, a).addScaledVector(V, b).addScaledVector(D, d); c.updateProjectionMatrix(); c.updateMatrixWorld(); U.uShadowM.value.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse);
+  }
+  private fresh = true; private sunT = 0;
+  private axis = Array.from({ length: 4 }, () => new THREE.Vector3());
   render(scene: THREE.Scene, cam: THREE.PerspectiveCamera, overlay: THREE.Scene | null, to: { g: THREE.WebGLRenderTarget; out: THREE.WebGLRenderTarget; clear: boolean } | null = null) {
     const r = this.r, g = to?.g ?? this.g; r.info.reset();
-    if (this.sh && !to && (this.q.shadow > 1024 || this.frame % 2 === 0)) { U.tShadow.value = this.one; U.uShadowOn.value = 0; r.setRenderTarget(this.sh); r.clear(true, true, false); r.render(scene, this.sunCam); }
+    if (this.sh && !to && (handheld ? this.fresh : this.q.shadow > 1024 || this.frame % 2 === 0)) { U.tShadow.value = this.one; U.uShadowOn.value = 0; U.uPlain.value = 1; r.setRenderTarget(this.sh); r.clear(true, true, false); r.render(scene, this.sunCam); U.uPlain.value = 0; }
     U.tShadow.value = this.sh?.depthTexture ?? this.one; U.uShadowOn.value = this.sh && !to ? 1 : 0; this.frame++;
     r.setRenderTarget(g); r.setClearColor(0x000000, 0); r.clear(true, true, false); r.render(scene, cam);
     const c = this.comp.uniforms, bloom = this.q.bloom && !to;
     if (bloom) {
       this.bright.uniforms.tC!.value = g.textures[0]; (this.bright.uniforms.px!.value as THREE.Vector2).set(1 / this.w, 1 / this.h); this.run(this.bright, this.b1);
-      for (let i = 0; i < 2; i++) { const s = 1 + i * 1.6; this.blur.uniforms.tC!.value = this.b1.texture; (this.blur.uniforms.d!.value as THREE.Vector2).set(s / this.b1.width, 0); this.run(this.blur, this.b2); this.blur.uniforms.tC!.value = this.b2.texture; (this.blur.uniforms.d!.value as THREE.Vector2).set(0, s / this.b1.height); this.run(this.blur, this.b1); }
+      for (let i = 0; i < (handheld ? 1 : 2); i++) { const s = handheld ? 1.7 : 1 + i * 1.6; this.blur.uniforms.tC!.value = this.b1.texture; (this.blur.uniforms.d!.value as THREE.Vector2).set(s / this.b1.width, 0); this.run(this.blur, this.b2); this.blur.uniforms.tC!.value = this.b2.texture; (this.blur.uniforms.d!.value as THREE.Vector2).set(0, s / this.b1.height); this.run(this.blur, this.b1); }
     }
     c.tC!.value = g.textures[0]; c.tN!.value = g.textures[1]; c.tD!.value = g.depthTexture; c.tB!.value = bloom ? this.b1.texture : this.one; c.uBloom!.value = bloom ? 0.85 : 0; (c.px!.value as THREE.Vector2).set(1 / g.width, 1 / g.height); c.near!.value = cam.near; c.far!.value = cam.far; c.line!.value = Math.max(0.75, g.height / 900); c.uClear!.value = to?.clear ? 1 : 0;
     this.run(this.comp, to?.out ?? null);

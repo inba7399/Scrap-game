@@ -2,10 +2,11 @@
 import { computed, signal } from '@preact/signals';
 import type { RoomState, Seat } from '../../shared/protocol.ts';
 import type { Source, PadMap } from './input/input.ts';
+import type { Rate } from './pace.ts';
 
 export type Quality = 'auto' | 'low' | 'medium' | 'high';
-export interface Settings { name: string; ch: number; music: number; sfx: number; quality: Quality; rumble: boolean; shake: boolean; /** Sprint without holding the button. */ autoSprint: boolean; touchSize: number; touchFlip: boolean; pads: Record<string, PadMap>; seenHelp: boolean }
-const BASE: Settings = { name: '', ch: 0, music: 0.6, sfx: 0.8, quality: 'auto', rumble: true, shake: true, autoSprint: false, touchSize: 1, touchFlip: false, pads: {}, seenHelp: false };
+export interface Settings { name: string; ch: number; music: number; sfx: number; quality: Quality; rumble: boolean; shake: boolean; /** Sprint without holding the button. */ autoSprint: boolean; /** Phones: pictures a second in the race. */ rate: Rate; touchSize: number; touchFlip: boolean; pads: Record<string, PadMap>; seenHelp: boolean }
+const BASE: Settings = { name: '', ch: 0, music: 0.6, sfx: 0.8, quality: 'auto', rumble: true, shake: true, autoSprint: false, rate: 'full', touchSize: 1, touchFlip: false, pads: {}, seenHelp: false };
 const load = (): Settings => { try { return { ...BASE, ...(JSON.parse(localStorage.getItem('ss-settings') ?? '{}') as Partial<Settings>) }; } catch { return BASE; } };
 export const settings = signal<Settings>(load());
 export const setSettings = (s: Partial<Settings>) => { settings.value = { ...settings.value, ...s }; try { localStorage.setItem('ss-settings', JSON.stringify(settings.value)); } catch { /* private mode */ } };

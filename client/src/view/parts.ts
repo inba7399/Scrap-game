@@ -161,8 +161,8 @@ function tinted(g: THREE.BufferGeometry, n: number) { const q = new THREE.Buffer
 
 export interface Mats { main: THREE.ShaderMaterial; dark: THREE.ShaderMaterial; tint: THREE.ShaderMaterial }
 export function mats(dither = 0, color?: THREE.Vector4): Mats {
-  const m: Mats = { main: ink({ rim: 0.22 }), dark: ink(), tint: ink({ tints: true }) }; m.dark.uniforms.uTint!.value = new THREE.Vector4(0.05, 0.06, 0.1, 0.72);
-  for (const q of Object.values(m) as THREE.ShaderMaterial[]) { q.uniforms.uDither!.value = dither; if (color && q !== m.dark) q.uniforms.uTint!.value = color; }
+  const m: Mats = { main: ink({ rim: 0.22, dither }), dark: ink({ dither }), tint: ink({ tints: true, dither }) }; m.dark.uniforms.uTint!.value = new THREE.Vector4(0.05, 0.06, 0.1, 0.72);
+  for (const q of Object.values(m) as THREE.ShaderMaterial[]) if (color && q !== m.dark) q.uniforms.uTint!.value = color;
   return m;
 }
 

@@ -8,10 +8,12 @@ import { LEVELS, levelById } from '../../shared/levels.ts';
 import type { ClientMsg, InputFrame, RoomState, ServerMsg } from '../../shared/protocol.ts';
 import { ST, type SimEvent } from '../../shared/sim.ts';
 import { sfx, music } from './audio.ts';
+import { covered, handheld, pace } from './device.ts';
 import * as input from './input/input.ts';
 import { navigate } from './input/nav.ts';
 import { LocalLink, OnlineLink, type Link, type LinkEvents } from './net/link.ts';
 import { Session } from './net/session.ts';
+import { wanted } from './pace.ts';
 import * as st from './store.ts';
 import type { GhostPart, View } from './view/view.ts';
 
@@ -159,9 +161,10 @@ export class Game {
   emote(n: number, id = st.mine.value[0]) { if (id) this.send({ t: 'emote', id, n }); }
 
   /* ---------- every frame ---------- */
-  frame = () => {
-    const t = performance.now(), dt = Math.min(0.1, (t - this.last) / 1000); this.last = t;
+  frame = (at = 0) => {
     requestAnimationFrame(this.frame);
+    if (handheld) { const p = st.room.value?.phase; pace.fps = wanted({ race: (p === 'ready' || p === 'run') && st.panel.value === 'none', busy: p === 'build' && input.busy(), covered: covered(), rate: st.settings.value.rate, limit: pace.limit }); if (!pace.due(at)) return; }
+    const t = performance.now(), dt = Math.min(0.1, (t - this.last) / 1000); this.last = t;
     input.poll();
     const s = st.room.value, phase = s?.phase, open = st.panel.value !== 'none';
     let joined = false; // the press that lets somebody in must not also press a button on the screen

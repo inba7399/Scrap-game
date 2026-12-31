@@ -8,6 +8,7 @@ import { LEVELS, levelById, type LevelDef } from '../../../shared/levels.ts';
 import type { RoomState } from '../../../shared/protocol.ts';
 import { ST, World, type Live, type SimEvent } from '../../../shared/sim.ts';
 import { sfx } from '../audio.ts';
+import { handheld, pace } from '../device.ts';
 import type { Session } from '../net/session.ts';
 import { loading, pictures, settings } from '../store.ts';
 import { EMOTES } from '../ui/emotes.ts';
@@ -30,30 +31,37 @@ export async function createView(canvas: HTMLCanvasElement): Promise<View> {
   const near = ink(), M = mats(), layer = new PartsLayer(parts, M), bits = new Bits(), words = new Words(gl.over), tags = new Tags(gl.over), halos = new Halos(gl.over), bubbles = new Bubbles(gl.over, EMOTES), racers = new Map<string, Racer>();
   scene.add(layer.root, bits.root); over.add(halos.root, tags.root, words.root, bubbles.root);
   let stage: Stage | null = null, stageId = '', grid: THREE.Mesh | null = null, state: RoomState | null = null, still: World | null = null, stillKey = '', time = 0, shake = 0, ready = false, W = 1, H = 1;
-  let focus = { x: 8, y: 3.4, h: 9 }, tier: 'low' | 'medium' | 'high' = matchMedia('(pointer: coarse)').matches ? 'medium' : 'high', slow = 0; const phone = matchMedia('(pointer: coarse)').matches;
+  let focus = { x: 8, y: 3.4, h: 9 }, tier: 'low' | 'medium' | 'high' = handheld ? 'medium' : 'high', slow = 0; const phone = handheld;
   const held = new Map<number, { v: PartView; type: PartId; m: ReturnType<typeof mats>; tint: THREE.Vector4; lines: THREE.Mesh; frame: THREE.Mesh; holder: THREE.Group; lh: THREE.Group; x: number; y: number }>();
-  let placedKey = ''; const jobs: (() => void)[] = [];
+  let placedKey = '', settled = Infinity; const jobs: (() => void)[] = [];
 
   /* ---------- set-up ---------- */
   const quality = () => { const q = settings.value.quality; return QUALITY[q === 'auto' ? tier : q]; };
   const resize = () => { const w = innerWidth, h = innerHeight; W = w; H = h; gl.size(w, h, quality()); cam.aspect = w / h; };
-  const aim = () => { const l = stage!.level; gl.aimSun(l.w / 2, l.h / 2 - 1, l.w + 6, l.h + 6); };
+  const aim = () => { const l = stage!.level; if (phone) { gl.aimSun(focus.x, focus.y, 30, 20); return; } gl.aimSun(l.w / 2, l.h / 2 - 1, l.w + 6, l.h + 6); };
   addEventListener('resize', () => { resize(); if (stage) aim(); });
   const paint = (s: Stage) => {
     const p = s.theme.p; U.uKey.value.copy(lin(p.key)); U.uShade.value.copy(lin(p.shade)); U.uFog.value.copy(lin(p.fog)); U.uMist.value.copy(lin(p.mist)); U.uMistY.value = s.theme.ground;
-    for (let i = 0; i < MAX_LIGHTS; i++) { const l = s.theme.lamps[i]; U.uLightP.value[i]!.set(l?.x ?? 0, l?.y ?? -999, l?.z ?? 0, (l?.r ?? 1) * 1.15); U.uLightC.value[i]!.copy(l ? lin(l.c).multiplyScalar(l.k ?? 1) : new THREE.Color(0, 0, 0)); }
+    U.uLights.value = MAX_LIGHTS; for (let i = 0; i < MAX_LIGHTS; i++) { const l = s.theme.lamps[i]; U.uLightP.value[i]!.set(l?.x ?? 0, l?.y ?? -999, l?.z ?? 0, (l?.r ?? 1) * 1.15); U.uLightC.value[i]!.copy(l ? lin(l.c).multiplyScalar(l.k ?? 1) : new THREE.Color(0, 0, 0)); }
+  };
+  /** Phones: every pixel looks at every lamp, so the ones whose light ends outside the picture step aside. */
+  const frustum = new THREE.Frustum(), seen = new THREE.Matrix4(), ball = new THREE.Sphere();
+  const lampsInView = () => {
+    let n = 0; frustum.setFromProjectionMatrix(seen.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    for (const l of stage!.theme.lamps.slice(0, MAX_LIGHTS)) { const r = (l.r ?? 1) * 1.15; ball.center.set(l.x, l.y, l.z); ball.radius = r; if (!frustum.intersectsSphere(ball)) continue; U.uLightP.value[n]!.set(l.x, l.y, l.z, r); U.uLightC.value[n]!.copy(lin(l.c)).multiplyScalar(l.k ?? 1); n++; }
+    U.uLights.value = n;
   };
   const go = (id: string) => {
     if (stageId === id && stage) return;
     stage?.dispose(); grid?.removeFromParent(); grid = null; const l = id === 'lobby' ? LOBBY : levelById(id);
-    stage = new Stage(kit, l, id, near); stageId = id; scene.add(stage.root); paint(stage); aim(); halos.set(stage.theme.lamps); layer.clear(); stillKey = '';
+    stage = new Stage(kit, l, id, near); stageId = id; scene.add(stage.root); paint(stage); aim(); halos.set(stage.theme.lamps); layer.clear(); stillKey = ''; settled = performance.now() + 3000;
     if (id !== 'lobby') { grid = gridPlane(gl.over, l.w, l.h, l.start, l.goal); grid.visible = false; over.add(grid); }
   };
   const rig = (ch: number) => rigs.get(CHARACTERS[ch]!.id) ?? plainRig(CHARACTERS[ch]!.color, (w, h, d, x, y, z, c) => shape(new THREE.BoxGeometry(w, h, d).translate(x, y, z), c, 'fur'), buffer, merge);
   const racer = (key: string, ch: number) => { const k = `${key}:${ch}`; let r = racers.get(k); if (!r) { for (const [o, q] of racers) if (o.startsWith(key + ':')) { q.dispose(); racers.delete(o); } r = new Racer(rig(ch)); racers.set(k, r); scene.add(r.mesh); } return r; };
 
   /* ---------- pictures for the menus ---------- */
-  const shot = (key: string, make: () => { objs: THREE.Object3D[]; cam: THREE.PerspectiveCamera; w: number; h: number; clear: boolean; done?: () => void }) => jobs.push(() => {
+  const shot = (key: string, make: () => { objs: THREE.Object3D[]; cam: THREE.PerspectiveCamera; w: number; h: number; clear: boolean; done?: () => void }) => !pictures.value[key] && jobs.push(() => {
     const s = make(), sc = new THREE.Scene(), hid = s.objs.map((o) => o.parent); s.objs.forEach((o) => sc.add(o)); sc.updateMatrixWorld(true);
     pictures.value = { ...pictures.value, [key]: gl.photo(sc, s.cam, s.w, s.h, s.clear) }; s.objs.forEach((o, i) => { if (hid[i]) hid[i]!.add(o); else o.removeFromParent(); }); s.done?.(); if (stage) paint(stage);
   });
@@ -175,20 +183,22 @@ export async function createView(canvas: HTMLCanvasElement): Promise<View> {
       const g = ghosts.find((q) => q.mine); if (phase === 'build' && g && (phone || l.h > 28 || H < 560)) { const f = footprint(g.type, g.o), h = Math.min(l.h + 5, phone ? 19 : 26), hw = (h * W) / H / 2, x = g.gx + f.w / 2, y = g.gy + f.h / 2; view(Math.max(Math.min(hw - 2, l.w / 2), Math.min(Math.max(l.w - hw + 2, l.w / 2), focus.x + Math.sign(x - focus.x) * Math.max(0, Math.abs(x - focus.x) - hw * 0.45))), Math.max(Math.min(h / 2 - 3, l.h / 2), Math.min(Math.max(l.h - h / 2 + 3, l.h / 2), focus.y + Math.sign(y - focus.y) * Math.max(0, Math.abs(y - focus.y) - h * 0.2))), h, 3.5, dt); } else whole(l, dt, 0.12);
     }
     for (const [k, r] of racers) if (!shown.has(k)) r.show(false); tags.keep(tagged);
-    bits.update(dt); words.update(dt); bubbles.update(dt, spots, focus.h * 0.085 * small); setCam(dt); gl.render(scene, cam, over);
+    bits.update(dt); words.update(dt); bubbles.update(dt, spots, focus.h * 0.085 * small); setCam(dt); if (phone) { lampsInView(); gl.follow(focus.x, focus.y, (focus.h * W) / H, focus.h); } gl.render(scene, cam, over);
     if (jobs.length && phase !== 'run' && phase !== 'ready') { jobs.shift()!(); aim(); }
     // Too slow? Draw less. Only when the player left the choice to us.
-    if (settings.value.quality === 'auto' && !jobs.length && document.visibilityState === 'visible') { slow = dt > 1 / 38 ? slow + dt : Math.max(0, slow - dt * 0.7); if (slow > 3.5 && tier !== 'low') { tier = tier === 'high' ? 'medium' : 'low'; slow = 0; } }
+    if (settings.value.quality === 'auto' && !jobs.length && (!phone || performance.now() > settled) && document.visibilityState === 'visible') { slow = dt > (phone ? pace.late : 1 / 38) ? slow + (phone && dt > 0.09 ? 0.6 : dt) : Math.max(0, slow - dt * 0.7); if (slow > 3.5) { if (phone && pace.ease()) slow = 0; else if (tier !== 'low') { tier = tier === 'high' ? 'medium' : 'low'; slow = 0; } else if (phone) { pace.limit = 30; slow = 0; } } }
     const q = quality(); if (q !== gl.q) { resize(); aim(); }
   };
 
   const ray = new THREE.Raycaster(), plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), hit = new THREE.Vector3();
   resize();
-  void Promise.all([loadSet('/models/kit.glb').then((m) => { kit = m; step(); }), loadSet('/models/parts.glb').then((m) => { m.forEach((v, k) => parts.set(k, v)); step(); }), loadRigs('/models/characters.glb').then((m) => { rigs = m; step(); })]).then(() => { const flag = parts.get('flag'); if (flag) kit.set('flag', flag); go('lobby'); album(); step(); ready = true; loading.value = { done: 4, total: 4, ready: true }; });
+  // Phones get the menu pictures ready-made (tools/build-pictures.mjs): drawing fifty of them would keep a weak one busy for a whole round.
+  const drawn = handheld ? fetch('/pics.json').then((r) => (r.ok ? (r.json() as Promise<Record<string, string>>) : {})).catch(() => ({})) : null;
+  void Promise.all([loadSet('/models/kit.glb').then((m) => { kit = m; step(); }), loadSet('/models/parts.glb').then((m) => { m.forEach((v, k) => parts.set(k, v)); step(); }), loadRigs('/models/characters.glb').then((m) => { rigs = m; step(); }), drawn?.then((p) => { pictures.value = p; })]).then(() => { const flag = parts.get('flag'); if (flag) kit.set('flag', flag); go('lobby'); album(); step(); ready = true; loading.value = { done: 4, total: 4, ready: true }; });
   let current: Session | null = null;
   return {
     boom(type, x, y) { const big = type === 'bigbomb'; blast(x, y, big ? 1.35 : 0.8, big ? 'KA-BOOM' : 'BOOM'); },
-    state(s, _old) { state = s; placedKey = s ? s.placed.map((p) => p.id).join() : ''; if (!s) { racers.forEach((r) => r.dispose()); racers.clear(); } },
+    state(s, old) { state = s; if (phone && s?.phase === 'ready' && old?.phase !== 'ready') pace.again(slow === 0); placedKey = s ? s.placed.map((p) => p.id).join() : ''; if (!s) { racers.forEach((r) => r.dispose()); racers.clear(); } },
     event: (e, own) => event(e, own, current?.world ?? null), emote: (pid, n) => { bubbles.say(pid, n); for (const [k, r] of racers) if (k.startsWith(`p${pid}:`)) r.play(n % 4); },
     frame: (dt, session, ghosts) => { current = session; draw(dt, session, ghosts); },
     cellAt(px, py) { ray.setFromCamera(new THREE.Vector2((px / W) * 2 - 1, 1 - (py / H) * 2), cam); ray.ray.intersectPlane(plane, hit); return { x: hit.x, y: hit.y }; },
