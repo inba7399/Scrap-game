@@ -1,0 +1,22 @@
+# Four horseshoe magnets round a swirl. m_swirl and m_core turn about the middle.
+def arc(r,a0,a1,n) = [(r*cos((a0+(a1-a0)*i/n)*pi/180),r*sin((a0+(a1-a0)*i/n)*pi/180)) for i in range(n+1)]
+# one half of a magnet that opens towards +x (upper half; the lower half is its mirror)
+_hu = [(0.10,0.23)] + arc(0.23,90,180,4) + arc(0.10,180,90,3) + [(0.10,0.10)]
+_hl = [(x,-z) for (x,z) in _hu]
+_tu = [(0.09,0.235),(0.09,0.095),(0.20,0.095),(0.20,0.235)]
+def pm(m,a,x,z) = (m | rot(0,a,0) | move(x,0,z))
+k = 0.78
+_a = fp(_hu,-0.13,0.13) | bevel(all,0.015)
+_b = fp(_hl,-0.13,0.13) | bevel(all,0.015)
+_t = [cb(0.09,0.20,-0.135,0.135,0.095,0.235), cb(0.09,0.20,-0.135,0.135,-0.235,-0.095)]
+r1 = red([pm(_a,45,-k,k), pm(_a,-45,-k,-k), pm(_a,135,k,k), pm(_a,-135,k,-k)])
+b1 = blu([pm(_b,45,-k,k), pm(_b,-45,-k,-k), pm(_b,135,k,k), pm(_b,-135,k,-k)])
+t1 = stl([pm(union(_t),45,-k,k), pm(union(_t),-45,-k,-k), pm(union(_t),135,k,k), pm(union(_t),-135,k,-k)])
+bn = tape([pm(cb(-0.24,-0.09,-0.145,0.145,-0.035,0.035),45,-k,k), pm(cb(-0.24,-0.09,-0.145,0.145,-0.035,0.035),135,k,k), pm(cb(-0.24,-0.09,-0.145,0.145,-0.035,0.035),-45,-k,-k), pm(cb(-0.24,-0.09,-0.145,0.145,-0.035,0.035),-135,k,-k)])
+# spiral blades
+def sa(t,a,b,o) = ((0.30+0.70*t)*cos(a+2.1*t+o*b*(1-t)**0.45), (0.30+0.70*t)*sin(a+2.1*t+o*b*(1-t)**0.45))
+def blade(a,b,y0,y1) = fp([sa(i/7,a,b,-1) for i in range(7)] + [sa(1,a,b,0)] + [sa((6-i)/7,a,b,1) for i in range(7)],y0,y1)
+w_a = ([blade(k*pi/3,0.42,-0.03,0.03) for k in range(6)] | mat("glow_purple",color=(0.42,0.20,0.78))) | group("m_swirl")
+w_b = ([blade(k*pi/3+0.10,0.17,-0.05,0.05) for k in range(6)] | mat("glow_violet",color=(0.74,0.52,1.0))) | group("m_swirl")
+w_c = ([blade(k*pi/3+0.52,0.16,-0.015,0.015) for k in range(6)] | mat("glow_indigo",color=(0.25,0.13,0.50))) | group("m_swirl")
+c_a = (sphere(0.34,segs=16,rings=8) | mat("paint_void",color=(0.02,0.01,0.04))) | group("m_core")

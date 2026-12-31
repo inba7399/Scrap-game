@@ -1,0 +1,9 @@
+node_modules/
+dist/
+*.log
+.env*
+*.blend1
+__pycache__/
+
+# Original art sheets: kept on this PC, the game does not need them
+art/ref/

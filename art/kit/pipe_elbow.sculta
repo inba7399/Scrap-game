@@ -1,0 +1,4 @@
+# pipe bend: lower opening at 0,0,0, upper opening at x=1.3, z=1.3 looking to the right
+bend = tube([(0,0,.06),(0,0,.4)]+[(.9-.9*cos(k*pi/12),0,.4+.9*sin(k*pi/12)) for k in range(1,6)]+[(.9,0,1.3),(1.24,0,1.3)],r=.42,segs=14) | rustB()
+RD("fl",_CQ, [(0,0,0,0,0,.12,.52),(1.18,0,1.3,1.3,0,1.3,.52),(0,0,.34,0,0,.44,.47),(.86,0,1.3,.96,0,1.3,.47)])
+RD("bolt",_cb, [(.46*cos(k*pi/4+.4),.46*sin(k*pi/4+.4),.1,.46*cos(k*pi/4+.4),.46*sin(k*pi/4+.4),.16,.045) for k in range(4,8)]+[(1.14,.46*cos(k*pi/4+.4),1.3+.46*sin(k*pi/4+.4),1.2,.46*cos(k*pi/4+.4),1.3+.46*sin(k*pi/4+.4),.045) for k in range(2,8)])

@@ -1,0 +1,15 @@
+# Render reads this file: New > Blueprint > pick the repository.
+services:
+  - type: web
+    name: scrapyard-stampede
+    runtime: node
+    plan: free            # see "Put it online" in README.md for the limits
+    region: singapore     # nearest to your players: oregon, ohio, virginia, frankfurt, singapore
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: MAX_ROOMS
+        value: "20"

@@ -1,0 +1,24 @@
+# Belt loop, side frame and small rollers. The end wheels (m_roller) and treads (m_cleat) are placed by the game.
+def sd(r,n=9) = [(1+r*cos(pi*(i/n-0.5)),r*sin(pi*(i/n-0.5))) for i in range(n+1)] + [(-1+r*cos(pi*(i/n+0.5)),r*sin(pi*(i/n+0.5))) for i in range(n+1)]
+belt = rub(extrude2d(sd(0.43),-0.6,0.6,holes=[sd(0.375)],plane="xz"))
+back = std(fp(sd(0.37),0.05,0.5))
+arm = rusA([cb(-0.62,0.62,-0.44,-0.3,-0.16,0.16), cb(-0.72,-0.5,-0.42,-0.3,-0.1,0.1), cb(0.5,0.72,-0.42,-0.3,-0.1,0.1)])
+pan = teal(cb(-0.5,0.5,-0.49,-0.43,-0.145,0.145))
+arr = yel(fp([(-0.36,-0.05),(0.08,-0.05),(0.08,-0.125),(0.36,0.0),(0.08,0.125),(0.08,0.05),(-0.36,0.05)],-0.525,-0.47))
+sr = stm([cyl(0.1,0.3,segs=10,axis="y",at=(x,-0.38,z)) for x in [-0.42,0.0,0.42] for z in [-0.265,0.265]])
+sh = blk([cyl(0.045,0.04,segs=6,axis="y",at=(x,-0.54,z)) for x in [-0.42,0.0,0.42] for z in [-0.265,0.265]])
+bo = stl([boltf(x,-0.5,z,0.028,0.05) for x in [-0.44,0.44] for z in [-0.09,0.09]])
+rs = rusB(fp(blob(-0.3,-0.12,0.1,4),-0.5,-0.47))
+_n = 10
+def gw(ro,ri,n) = [((ro if (i%4)<2 else ri)*cos(2*pi*(i+0.5)/(4*n)),(ro if (i%4)<2 else ri)*sin(2*pi*(i+0.5)/(4*n))) for i in range(4*n)]
+r_wh = stm(fp(gw(0.368,0.30,9),-0.6,0.55)) | move(-P,0,0) | group("m_roller")
+r_hb = stl(cyl(0.21,0.08,segs=14,axis="y",at=(-P,-0.62,0))) | group("m_roller")
+r_ax = std(cyl(0.085,0.1,segs=6,axis="y",at=(-P,-0.66,0))) | group("m_roller")
+r_bo = std([cyl(0.035,0.05,segs=5,axis="y",at=(-P+0.15*cos(k*72*pi/180),-0.67,0.15*sin(k*72*pi/180))) for k in range(5)]) | group("m_roller")
+c_pl = rubL(sp([(-0.6,0),(0.6,0),(0.6,0.07),(-0.6,0.07)],-0.11,0.11) | bevel(all,0.018)) | move(0,0,0.43*P) | group("m_cleat")
+c_rb = std([cb(-0.02,0.02,-0.608,-0.3,0.012,0.075), cb(-0.02,0.02,0.3,0.6,0.012,0.075)]) | move(0,0,0.43*P) | group("m_cleat")
+#PREVIEW
+_w = fp(gw(0.368,0.30,9),-0.6,0.55) | move(1,0,0)
+pw = stm(_w)
+pw2 = stl(cyl(0.21,0.08,segs=14,axis="y",at=(1,-0.62,0)))
+pc = rubL([cb(x-0.11,x+0.11,-0.6,0.6,0.43,0.5) for x in [-0.9,-0.6,-0.3,0.3,0.6,0.9]])

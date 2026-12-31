@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <pattern id="h" width="72" height="72" patternUnits="userSpaceOnUse" patternTransform="skewX(-35)"><path fill="#171513" d="M0 0h72v72H0z"/><path fill="#f5b829" d="M0 0h36v72H0z"/></pattern>
+    <linearGradient id="a" x1="0" y1="0" x2="0" y2="100" gradientUnits="userSpaceOnUse"><stop offset=".5" stop-color="#ffd25e"/><stop offset=".5" stop-color="#fba61f"/></linearGradient>
+    <path id="s" d="M32 0L46 0L58 12L58 31L37 31L37 20L32 20ZM26 0L26 20L21 20L21 40L46 40L58 52L58 88L46 100L32 100L32 80L37 80L37 60L12 60L0 48L0 12L12 0ZM26 100L12 100L0 88L0 69L21 69L21 80L26 80Z"/>
+  </defs>
+  <path fill="#171b2b" d="M0 0h512v512H0z"/>
+  <path fill="#2b3444" stroke="#0d0f17" stroke-width="16" stroke-linejoin="round" d="M92 56h328l36 36v328l-36 36H92l-36-36V92z"/>
+  <path fill="url(#h)" stroke="#0d0f17" stroke-width="12" stroke-linejoin="round" d="M66 372h380v44l-32 30H98l-32-30z"/>
+  <g fill="#8f9aa6" stroke="#0d0f17" stroke-width="7"><circle cx="106" cy="106" r="15"/><circle cx="406" cy="106" r="15"/></g>
+  <g transform="translate(262 226) skewX(-7) rotate(-4) scale(2.7) translate(-29 -50)">
+    <use href="#s" x="3" y="5" fill="#a4431c" stroke="#0d0f17" stroke-width="15" stroke-linejoin="round"/>
+    <use href="#s" fill="#0d0f17" stroke="#0d0f17" stroke-width="15" stroke-linejoin="round"/>
+    <use href="#s" fill="url(#a)"/>
+  </g>
+</svg>

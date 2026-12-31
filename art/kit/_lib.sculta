@@ -1,0 +1,148 @@
+# Shared helpers and palette of the scenery kit. build-kit.sh puts this text in front of every model.
+# Unit shapes are placed with inst(): cheap, no booleans, one glTF mesh per colour.
+# ---- unit boxes by colour
+_rA = box(1,1,1) | mat("rust_a", color=(.60,.31,.18))
+_rB = box(1,1,1) | mat("rust_b", color=(.48,.26,.17))
+_rC = box(1,1,1) | mat("rust_c", color=(.38,.21,.145))
+_rD = box(1,1,1) | mat("rust_d", color=(.27,.16,.13))
+_mA = box(1,1,1) | mat("metal_a", color=(.60,.63,.66))
+_mB = box(1,1,1) | mat("metal_b", color=(.40,.43,.47))
+_mC = box(1,1,1) | mat("metal_c", color=(.22,.24,.28))
+_mD = box(1,1,1) | mat("metal_d", color=(.13,.14,.18))
+_tn = box(1,1,1) | mat("paint_tan", color=(.66,.58,.43))
+_tl = box(1,1,1) | mat("paint_tanlight", color=(.75,.68,.52))
+_te = box(1,1,1) | mat("paint_teal", color=(.36,.52,.50))
+_tg = box(1,1,1) | mat("paint_tealgrey", color=(.47,.56,.54))
+_gr = box(1,1,1) | mat("paint_olive", color=(.43,.47,.36))
+_re = box(1,1,1) | mat("paint_red", color=(.80,.22,.17))
+_ro = box(1,1,1) | mat("paint_redorange", color=(.67,.28,.17))
+_hr = box(1,1,1) | mat("paint_hullred", color=(.47,.17,.15))
+_yl = box(1,1,1) | mat("paint_yellow", color=(.96,.72,.16))
+_bk = box(1,1,1) | mat("paint_black", color=(.13,.12,.13))
+_wh = box(1,1,1) | mat("paint_white", color=(.90,.86,.75))
+_wa = box(1,1,1) | mat("wood_a", color=(.66,.43,.24))
+_wb = box(1,1,1) | mat("wood_b", color=(.45,.28,.16))
+_kr = box(1,1,1) | mat("rubber_a", color=(.15,.15,.17))
+_ct = box(1,1,1) | mat("cloth_tape", color=(.80,.77,.68))
+_sA = box(1,1,1) | mat("stone_a", color=(.55,.55,.54))
+_sB = box(1,1,1) | mat("stone_b", color=(.40,.40,.42))
+_gl = box(1,1,1) | mat("glass_dark", color=(.10,.13,.18))
+_gw = box(1,1,1) | mat("glow_warm", color=(1,.72,.28))
+_gt = box(1,1,1) | mat("glow_teal", color=(.35,.95,.95))
+_gg = box(1,1,1) | mat("glow_green", color=(.35,1,.42))
+_gd = box(1,1,1) | mat("glow_red", color=(1,.22,.16))
+_fa = box(1,1,1) | mat("paint_far", color=(.20,.25,.38))
+_fb = box(1,1,1) | mat("paint_farlight", color=(.25,.31,.44))
+_fc = box(1,1,1) | mat("paint_fardark", color=(.16,.20,.32))
+# ---- unit rods along X (radius 1, length 1): 8 and 12 sided
+_cr = cyl(1,1,segs=8,axis=x) | mat("rust_b", color=(.48,.26,.17))
+_cq = cyl(1,1,segs=8,axis=x) | mat("rust_c", color=(.38,.21,.145))
+_cm = cyl(1,1,segs=8,axis=x) | mat("metal_b", color=(.40,.43,.47))
+_cl = cyl(1,1,segs=8,axis=x) | mat("metal_a", color=(.60,.63,.66))
+_cd = cyl(1,1,segs=8,axis=x) | mat("metal_c", color=(.22,.24,.28))
+_ck = cyl(1,1,segs=6,axis=x) | mat("rubber_a", color=(.15,.15,.17))
+_cb = cyl(1,1,segs=6,axis=x) | mat("metal_a", color=(.60,.63,.66))
+_cn = cyl(1,1,segs=6,axis=x) | mat("rust_d", color=(.27,.16,.13))
+_CR = cyl(1,1,segs=16,axis=x) | mat("rust_b", color=(.48,.26,.17))
+_CQ = cyl(1,1,segs=16,axis=x) | mat("rust_c", color=(.38,.21,.145))
+_CM = cyl(1,1,segs=16,axis=x) | mat("metal_b", color=(.40,.43,.47))
+_CL = cyl(1,1,segs=16,axis=x) | mat("metal_a", color=(.60,.63,.66))
+_CD = cyl(1,1,segs=16,axis=x) | mat("metal_c", color=(.22,.24,.28))
+_CK = cyl(1,1,segs=16,axis=x) | mat("rubber_a", color=(.15,.15,.17))
+_CW = cyl(1,1,segs=12,axis=x) | mat("glow_warm", color=(1,.72,.28))
+_CG = cyl(1,1,segs=12,axis=x) | mat("glow_green", color=(.35,1,.42))
+_CE = cyl(1,1,segs=12,axis=x) | mat("glow_red", color=(1,.22,.16))
+# ---- rolled sections along X (unit length, unit height and width)
+_iprof = [(-.5,-.5),(.5,-.5),(.5,-.36),(.1,-.36),(.1,.36),(.5,.36),(.5,.5),(-.5,.5),(-.5,.36),(-.1,.36),(-.1,-.36),(-.5,-.36)]
+_iA = extrude2d(_iprof,-.5,.5,plane="yz") | mat("rust_a", color=(.60,.31,.18))
+_iB = extrude2d(_iprof,-.5,.5,plane="yz") | mat("rust_b", color=(.48,.26,.17))
+_iC = extrude2d(_iprof,-.5,.5,plane="yz") | mat("rust_c", color=(.38,.21,.145))
+_iM = extrude2d(_iprof,-.5,.5,plane="yz") | mat("metal_b", color=(.40,.43,.47))
+# ---- placing: the first argument names the part
+def dg(a) = a*180/pi
+def hy(a,b) = sqrt(a*a+b*b)
+def hz(a,b,c) = sqrt(a*a+b*b+c*c)
+# boxes from limits (x0,x1,y0,y1,z0,z1)
+def BX(n,p,L) = inst(p, at=[((a+b)/2,(c+d)/2,(e+f)/2) for (a,b,c,d,e,f) in L], scale=[(b-a,d-c,f-e) for (a,b,c,d,e,f) in L], name=n)
+# boxes from middle, size and turn (x,y,z, sx,sy,sz, rx,ry,rz)
+def BR(n,p,L) = inst(p, at=[(a,b,c) for (a,b,c,d,e,f,g,h,i) in L], rot=[(g,h,i) for (a,b,c,d,e,f,g,h,i) in L], scale=[(d,e,f) for (a,b,c,d,e,f,g,h,i) in L], name=n)
+# bars from point to point (x0,y0,z0, x1,y1,z1, height, thickness)
+def ST(n,p,L) = inst(p, at=[((a+d)/2,(b+e)/2,(c+f)/2) for (a,b,c,d,e,f,h,t) in L], rot=[(0,-dg(atan2(f-c,hy(d-a,e-b))),dg(atan2(e-b,d-a))) for (a,b,c,d,e,f,h,t) in L], scale=[(hz(d-a,e-b,f-c),t,h) for (a,b,c,d,e,f,h,t) in L], name=n)
+# rods from point to point (x0,y0,z0, x1,y1,z1, r)
+def RD(n,p,L) = inst(p, at=[((a+d)/2,(b+e)/2,(c+f)/2) for (a,b,c,d,e,f,r) in L], rot=[(0,-dg(atan2(f-c,hy(d-a,e-b))),dg(atan2(e-b,d-a))) for (a,b,c,d,e,f,r) in L], scale=[(hz(d-a,e-b,f-c),r,r) for (a,b,c,d,e,f,r) in L], name=n)
+# bolts: heads that look up (x,y,z,r) and to the front
+def BU(n,p,L) = RD(n,p,[(x,y,z-.02,x,y,z+.02,r) for (x,y,z,r) in L])
+def BF(n,p,L) = RD(n,p,[(x,y+.02,z,x,y-.03,z,r) for (x,y,z,r) in L])
+# a flat plate from a polygon seen from the front (x,z), front face at y, thickness t
+def PF(P,y,t) = extrude2d(P,y,y+t,plane="xz")
+# ... seen from above (x,y), top at z
+def PT(P,z,t) = extrude2d(P,z-t,z)
+# corrugated sheet: corner A, width vector U, height vector V, wave vector N, n waves, ragged by j0 (foot) and j1 (head)
+def CS(A,U,V,N,n,j0,j1,s) = sheet([[(A[0]+U[0]*i/(2*n)+V[0]*j0*rand(i,s)+N[0]*(i%2), A[1]+U[1]*i/(2*n)+V[1]*j0*rand(i,s)+N[1]*(i%2), A[2]+U[2]*i/(2*n)+V[2]*j0*rand(i,s)+N[2]*(i%2)) for i in range(2*n+1)],[(A[0]+U[0]*i/(2*n)+V[0]*(1-j1*rand(i,s+9))+N[0]*(i%2), A[1]+U[1]*i/(2*n)+V[1]*(1-j1*rand(i,s+9))+N[1]*(i%2), A[2]+U[2]*i/(2*n)+V[2]*(1-j1*rand(i,s+9))+N[2]*(i%2)) for i in range(2*n+1)]], t=.03)
+# colours for one-off shapes
+def rustA(m) = m | mat("rust_a", color=(.60,.31,.18))
+def rustB(m) = m | mat("rust_b", color=(.48,.26,.17))
+def rustC(m) = m | mat("rust_c", color=(.38,.21,.145))
+def rustD(m) = m | mat("rust_d", color=(.27,.16,.13))
+def metA(m) = m | mat("metal_a", color=(.60,.63,.66))
+def metB(m) = m | mat("metal_b", color=(.40,.43,.47))
+def metC(m) = m | mat("metal_c", color=(.22,.24,.28))
+def metD(m) = m | mat("metal_d", color=(.13,.14,.18))
+def tan1(m) = m | mat("paint_tan", color=(.66,.58,.43))
+def tan2(m) = m | mat("paint_tanlight", color=(.75,.68,.52))
+def teal(m) = m | mat("paint_teal", color=(.36,.52,.50))
+def tealg(m) = m | mat("paint_tealgrey", color=(.47,.56,.54))
+def olive(m) = m | mat("paint_olive", color=(.43,.47,.36))
+def red(m) = m | mat("paint_red", color=(.80,.22,.17))
+def redw(m) = m | mat("glow_red", color=(1,.22,.16))
+def redo(m) = m | mat("paint_redorange", color=(.67,.28,.17))
+def hred(m) = m | mat("paint_hullred", color=(.47,.17,.15))
+def yel(m) = m | mat("paint_yellow", color=(.96,.72,.16))
+def blk(m) = m | mat("paint_black", color=(.13,.12,.13))
+def wht(m) = m | mat("paint_white", color=(.90,.86,.75))
+def wood(m) = m | mat("wood_a", color=(.66,.43,.24))
+def woodd(m) = m | mat("wood_b", color=(.45,.28,.16))
+def rub(m) = m | mat("rubber_a", color=(.15,.15,.17))
+def ston(m) = m | mat("stone_a", color=(.55,.55,.54))
+def stonb(m) = m | mat("stone_b", color=(.40,.40,.42))
+def glas(m) = m | mat("glass_dark", color=(.10,.13,.18))
+def gwarm(m) = m | mat("glow_warm", color=(1,.72,.28))
+def gteal(m) = m | mat("glow_teal", color=(.35,.95,.95))
+def far(m) = m | mat("paint_far", color=(.20,.25,.38))
+def farl(m) = m | mat("paint_farlight", color=(.25,.31,.44))
+def fard(m) = m | mat("paint_fardark", color=(.16,.20,.32))
+# ---- crooked solids
+# three-cornered plate, corners counter-clockwise from above, t thick downwards
+def TRI(A,B,C,t) = facets([A,B,C,(A[0],A[1],A[2]-t),(B[0],B[1],B[2]-t),(C[0],C[1],C[2]-t)], [[0,1,2],[5,4,3],[0,3,4,1],[1,4,5,2],[2,5,3,0]])
+# six-sided block from its foot (4 corners, counter-clockwise from above) and its head (same order)
+def HX(P) = facets(P, [[3,2,1,0],[4,5,6,7],[0,1,5,4],[1,2,6,5],[2,3,7,6],[3,0,4,7]])
+# round things that look at the camera: ring and disc (x,z middle, y = front face)
+def DISC(x,y,z,r,t,s) = cyl(r,t,segs=s,axis="y") | move(x,y+t/2,z)
+def RING(x,y,z,ro,ri,t,s) = pipe(ro,ri,t,segs=s) | rot(90,0,0) | move(x,y+t/2,z)
+# ---- furnace: plan of the round front, o = how far out; point k of 0..12 on it
+_fR = 2.58
+def FA(k) = (k/6-1)*50.8*pi/180
+def FP(o) = [(-o*.6,2.3)]+[(2+(_fR+o)*sin(FA(k)), 1.28-(_fR+o)*cos(FA(k))) for k in range(13)]+[(4+o*.6,2.3)]
+def FW(o,z0,z1) = extrude2d(FP(o),z0,z1)
+def FB(n,p,z,K,r) = RD(n,p,[(2+(_fR+.0)*sin(FA(k)),1.28-(_fR+.0)*cos(FA(k)),z,2+(_fR+.12)*sin(FA(k)),1.28-(_fR+.12)*cos(FA(k)),z,r) for k in K])
+# ---- hand-painted letters: strokes (x0,z0,x1,z1), one unit tall and about .65 wide
+def PLY(P) = [(P[i][0],P[i][1],P[i+1][0],P[i+1][1]) for i in range(len(P)-1)]
+_LS = PLY([(.62,.83),(.36,.97),(.08,.8),(.16,.57),(.5,.46),(.62,.22),(.36,.03),(.03,.15)])
+_LT = [(-.02,.92,.7,.97),(.33,.95,.37,0)]
+_LA = [(.02,0,.3,1),(.3,1,.66,.02),(.12,.33,.56,.36)]
+_LR = [(.08,0,.1,.98)]+PLY([(.06,.95,0),(.48,.9,0),(.58,.7,0),(.42,.49,0),(.1,.45,0)])+[(.28,.48,.66,0)]
+_LG = PLY([(.62,.8),(.38,.97),(.1,.76),(.05,.36),(.24,.05),(.52,.06),(.63,.34),(.36,.38)])
+_LO = PLY([(.34,.98),(.08,.76),(.04,.3),(.3,.02),(.58,.18),(.65,.7),(.34,.98)])
+_LL = [(.1,1,.07,.04),(.02,.06,.6,.03)]
+# a letter with its foot at (x,z), s tall, strokes w thick, front near y, leaning by the slope k
+def LET(n,p,L,x,y,z,s,w,k) = inst(p, at=[(x+(a+c)*s/2,y,z+(b+d)*s/2+k*(a+c)*s/2) for (a,b,c,d) in L], rot=[(0,-dg(atan2(d-b+k*(c-a),c-a)),0) for (a,b,c,d) in L], scale=[(s*hy(c-a,d-b+k*(c-a))+w*.55,.06,w) for (a,b,c,d) in L], name=n)
+# zigzag between two lines: n fields from point A to point B, the other line lies D away
+def ZIG(A,B,D,n,h,t) = [(A[0]+(B[0]-A[0])*i/n+D[0]*(i%2),A[1]+(B[1]-A[1])*i/n+D[1]*(i%2),A[2]+(B[2]-A[2])*i/n+D[2]*(i%2),A[0]+(B[0]-A[0])*(i+1)/n+D[0]*((i+1)%2),A[1]+(B[1]-A[1])*(i+1)/n+D[1]*((i+1)%2),A[2]+(B[2]-A[2])*(i+1)/n+D[2]*((i+1)%2),h,t) for i in range(n)]
+# ---- props used more than once
+def BARREL() = revolve([(0,0),(.4,0),(.42,.04),(.42,.36),(.45,.39),(.42,.42),(.42,.76),(.45,.79),(.42,.82),(.42,1.12),(.44,1.15),(.38,1.15),(.37,1.1),(0,1.1)],segs=14)
+def TYRE(r,w) = revolve([(r*.56,-w*.4),(r*.9,-w*.5),(r,-w*.28),(r,w*.28),(r*.9,w*.5),(r*.56,w*.4),(r*.56,-w*.4)],segs=14)
+# scattered blocks on the skin of a mound: W wide, D deep, H high, s0..s1 block size, flat = how thin they are; mostly on the camera side
+def HR(i,s) = sqrt(.02+.9*rand(i,s))
+def HA(i,s) = pi*(-1.12+1.24*rand(i,s+1))
+def HEAP(n,p,c,W,D,H,s0,s1,flat,s) = inst(p, at=[(W*.48*HR(i,s)*cos(HA(i,s)), D*.48*HR(i,s)*sin(HA(i,s)), .04+H*.92*(1-pow(HR(i,s),1.5))) for i in range(c)], rot=[(12+44*HR(i,s)*rand(i,s+3)-20*rand(i,s+9),-46+92*rand(i,s+4),180*rand(i,s+5)) for i in range(c)], scale=[(s0+(s1-s0)*rand(i,s+6),(s0+(s1-s0)*rand(i,s+7))*.6,flat*(.6+.8*rand(i,s+8))) for i in range(c)], name=n)
+def MOUND(W,D,H,s) = loft([(z,[(W*.5*f*cos(k*pi/6)*(.86+.28*rand(k,s)),D*.5*f*sin(k*pi/6)*(.86+.28*rand(k,s+1))) for k in range(12)]) for (z,f) in [(0,1),(H*.4,.74),(H*.74,.4),(H*.86,.12)]])

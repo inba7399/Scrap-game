@@ -1,0 +1,7 @@
+# three stacked tyres and one that leans on them
+_t = TYRE(.55,.36)
+t1 = _t | move(-.3,0,.18) | rub()
+t2 = _t | rot(0,2,20) | move(-.24,.05,.53) | rub()
+t3 = _t | rot(-3,-3,50) | move(-.33,-.02,.88) | mat("rubber_b", color=(.20,.20,.22))
+t4 = _t | rot(90,0,-14) | rot(0,-16,0) | move(.56,-.24,.55) | mat("rubber_b", color=(.20,.20,.22))
+hub = pipe(.31,.2,.16,segs=14) | rot(90,0,-14) | rot(0,-16,0) | move(.56,-.24,.55) | rustA()

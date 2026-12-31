@@ -1,0 +1,11 @@
+# Gear-shaped brass coin with a raised star on both faces. Everything is m_coin.
+def tth(k,ri,ro) = [(ri*cos((45*k-14)*pi/180),ri*sin((45*k-14)*pi/180)),(ro*cos((45*k-9.5)*pi/180),ro*sin((45*k-9.5)*pi/180)),(ro*cos((45*k+9.5)*pi/180),ro*sin((45*k+9.5)*pi/180)),(ri*cos((45*k+14)*pi/180),ri*sin((45*k+14)*pi/180))]
+def cir(r,n) = [(r*cos(2*pi*i/n),r*sin(2*pi*i/n)) for i in range(n)]
+c_b = brass(fp(tth(0,0.355,0.43)+tth(1,0.355,0.43)+tth(2,0.355,0.43)+tth(3,0.355,0.43)+tth(4,0.355,0.43)+tth(5,0.355,0.43)+tth(6,0.355,0.43)+tth(7,0.355,0.43),-0.07,0.07) | bevel(all,0.012)) | group("m_coin")
+c_r = (extrude2d(cir(0.33,20),-0.10,0.10,holes=[cir(0.275,20)],plane="xz") | mat("metal_gold",color=(0.95,0.76,0.34))) | group("m_coin")
+c_d = (fp(cir(0.28,20),-0.074,0.074) | mat("metal_brassdark",color=(0.62,0.45,0.16))) | group("m_coin")
+def st(r,k) = [(r*(1 if i%2==0 else k)*cos(pi/2+pi*i/5),r*(1 if i%2==0 else k)*sin(pi/2+pi*i/5)) for i in range(10)]
+_face = loft([(0.06,st(0.235,0.45)),(0.105,st(0.225,0.45)),(0.15,st(0.03,0.45))])
+c_s = (_face | rot(90,0,0) | mat("metal_star",color=(1.0,0.84,0.42))) | group("m_coin")
+c_t = (_face | rot(90,0,180) | mat("metal_star",color=(1.0,0.84,0.42))) | group("m_coin")
+c_n = ([box(0.05,0.03,0.022,at=(0.385*cos(a*pi/180),y,0.385*sin(a*pi/180)),rot=(0,-a,0)) for a in [45,135,180,270] for y in [-0.068,0.068]] | mat("metal_brassdark",color=(0.62,0.45,0.16))) | group("m_coin")

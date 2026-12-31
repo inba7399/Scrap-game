@@ -1,0 +1,13 @@
+# Old tyre with a coil in it. The coil and the upper tyre are m_top (pivot at the coil's foot).
+ty = rub(revolve([(0.21,-0.5),(0.43,-0.5),(0.49,-0.43),(0.49,-0.13),(0.42,-0.05),(0.25,-0.05),(0.21,-0.10),(0.21,-0.5)],segs=20))
+tr = rubL([box(0.05,0.10,0.15,at=(0.482*cos(a*pi/180),0.482*sin(a*pi/180),-0.20),rot=(28,0,a)) for a in range(180,361,20)])
+tr2 = rubL([box(0.05,0.10,0.15,at=(0.482*cos(a*pi/180),0.482*sin(a*pi/180),-0.37),rot=(-28,0,a)) for a in range(170,371,20)])
+ln = stm(pipe(0.385,0.345,0.03,segs=20,at=(0,0,-0.045)))
+hb = rusB(cyl(0.24,0.12,segs=12,at=(0,0,-0.2)))
+vl = brass(cyl(0.03,0.09,segs=6,at=(0.20,-0.26,-0.045),rot=(25,0,0)))
+def cp(i,n,t,r0,r1,h) = ((r0+(r1-r0)*i/n)*cos(2*pi*t*i/n),(r0+(r1-r0)*i/n)*sin(2*pi*t*i/n),h*i/n)
+s_co = (sweep(circle2d(0.042,segs=5),[cp(i,40,3.5,0.27,0.22,0.6) for i in range(41)]) | mat("rust_coil",color=(0.74,0.40,0.21))) | move(0,0,0.03-0.25*P) | group("m_top")
+s_up = rubL(revolve([(0.17,0.62),(0.41,0.60),(0.485,0.64),(0.485,0.71),(0.41,0.75),(0.22,0.75),(0.17,0.71),(0.17,0.62)],segs=20)) | move(0,0,-0.25*P) | group("m_top")
+s_pl = stm(cyl(0.2,0.05,segs=12,at=(0,0,0.67-0.25*P))) | group("m_top")
+s_bo = stl(boltt(0,0,0.71-0.25*P,0.07,0.05)) | group("m_top")
+s_tr = rub([box(0.05,0.05,0.11,at=(0.485*cos(a*pi/180),0.485*sin(a*pi/180),0.675-0.25*P),rot=(0,0,a)) for a in range(180,361,20)]) | group("m_top")
