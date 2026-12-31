@@ -131,9 +131,12 @@ export function reachLines(t: PartId): THREE.BufferGeometry | null {
     case 'glove': return dashes(rect(0.5, -0.5, 0.5 + FX.gloveReach, 0.5), true); case 'flame': return dashes(rect(0.5, -0.35, 0.5 + FX.flameLen, 0.35), true);
     case 'fan': return dashes(rect(0.5, -1, 0.5 + FX.fanLen, 1), true); case 'crossbow': return dashes([[0.5, 0], [16, 0]]); case 'hole': return dashes(ring(FX.holeR), true); case 'tnt': return dashes(ring(FX.tntR), true);
     case 'saw': return dashes(ring(FX.sawR, FX.sawX, FX.sawY), true); case 'spring': return dashes([[0, 0.5], [0, 5.5]]); case 'crane': return dashes(rect(-FX.craneTravel - 0.8, -FX.craneDrop - 0.3 - FX.craneReach, FX.craneTravel + 0.8, -FX.craneDrop), true);
+    case 'press': return dashes(rect(-FX.pressWide / 2, -FX.pressLen, FX.pressWide / 2, -0.5), true); case 'tesla': return dashes(ring(FX.teslaR), true); case 'flail': return dashes(ring(FX.flailLen + FX.flailR), true);
+    case 'hatch': return dashes([[-1.3, 0.5], [-1.1, -0.8]]);
     default: return null;
   }
 }
+export const boxLines = (x0: number, y0: number, x1: number, y1: number) => dashes(rect(x0, y0, x1, y1), true, 0.13, 0.4, 0.14);
 export const footprintLines = (t: PartId) => dashes(rect(-PARTS[t].w / 2, -PARTS[t].h / 2, PARTS[t].w / 2, PARTS[t].h / 2), true, 0.09, 0.4, 0.0);
 
 /** Faint squares while building; start and goal are marked as "keep clear". */

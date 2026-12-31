@@ -55,7 +55,7 @@ const GADGETS: Record<GadgetId, ComponentChildren> = {
 };
 export const GadgetIcon = ({ g, cls }: { g: GadgetId; cls?: string }) => <I cls={cls}>{GADGETS[g]}</I>;
 export const GROUPS: Record<Group, { name: string; color: string }> = {
-  platform: { name: 'Platform', color: '#4fae9e' }, hazard: { name: 'Hazard', color: '#e2533a' }, machine: { name: 'Machine', color: '#86a3bf' }, special: { name: 'Special', color: '#e9bd45' },
+  platform: { name: 'Platform', color: '#4fae9e' }, hazard: { name: 'Hazard', color: '#e2533a' }, machine: { name: 'Machine', color: '#86a3bf' }, special: { name: 'Special', color: '#e9bd45' }, bomb: { name: 'Bomb', color: '#b58cff' },
 };
 
 /* ---------- controller buttons and keys ---------- */
@@ -85,10 +85,10 @@ export function PadGlyph({ i, brand }: { i: number; brand: Brand }) {
   if (i >= 12 && i <= 15) return <svg class="glyph" viewBox="0 0 32 32" role="img" aria-label="cross"><path d="M11 3h10v8h8v10h-8v8H11v-8H3V11h8z" fill="#141722" stroke="#8f9aa6" stroke-width="1.5" /><path d={DPAD[i - 12]} fill="#ffb52e" /></svg>;
   return <span class="cap pill">{SHOULDER[brand][i - 4] ?? `Button ${i + 1}`}</span>;
 }
-const DEFAULT_BUTTON: Record<Action, number> = { jump: 0, gadget: 2, turn: 2, back: 1, menu: 9, emote: 3 };
+const DEFAULT_BUTTON: Record<Action, number> = { jump: 0, sprint: 7, gadget: 2, turn: 2, back: 1, menu: 9, emote: 3 };
 export const buttonOf = (p: Gamepad | undefined, a: Action) => (p && settings.value.pads[p.id]?.[a]) ?? DEFAULT_BUTTON[a];
-const KEY: Record<Action | 'move', string[]> = { jump: ['Space'], gadget: ['Shift'], turn: ['R'], back: ['Esc'], menu: ['Esc'], emote: ['1', '4'], move: ['W', 'A', 'S', 'D'] };
-const ARROW: Record<Action | 'move', string[]> = { jump: ['Enter'], gadget: ['.'], turn: [','], back: [], menu: [], emote: [], move: ['←', '↑', '↓', '→'] };
+const KEY: Record<Action | 'move', string[]> = { jump: ['Space'], sprint: ['Shift'], gadget: ['E'], turn: ['R'], back: ['Esc'], menu: ['Esc'], emote: ['1', '4'], move: ['W', 'A', 'S', 'D'] };
+const ARROW: Record<Action | 'move', string[]> = { jump: ['Enter'], sprint: ['Right Shift'], gadget: ['.'], turn: [','], back: [], menu: [], emote: [], move: ['←', '↑', '↓', '→'] };
 const Keys = ({ k, range }: { k: string[]; range?: boolean }) => <span class="keys">{k.map((c, i) => <Fragment key={c}>{range && i ? '-' : null}<span class="cap">{c}</span></Fragment>)}</span>;
 /** The button for an action on the device in use, or on the one that moves a given racer. */
 export function Act({ a, src }: { a: Action | 'move'; src?: Source }) {

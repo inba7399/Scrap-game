@@ -1,17 +1,17 @@
 /** Bots. They look for a way through the course by trying button presses in a copy of the world. */
 import { BTN } from './const.ts';
-import { PARTS, type PartId } from './catalog.ts';
+import { isBomb, PARTS, type PartId } from './catalog.ts';
 import { CHARACTERS } from './characters.ts';
-import { canPlace, footprint, type Placed } from './geom.ts';
+import { blasted, canPlace, footprint, type Placed } from './geom.ts';
 import type { LevelDef } from './levels.ts';
 import type { InputFrame } from './protocol.ts';
 import type { Rng } from './rng.ts';
 import { copyRunner, ST, World, type Runner, type SimEvent } from './sim.ts';
 
 const CHUNK = 6;
-const J = BTN.JUMP, G = BTN.GADGET;
+const J = BTN.JUMP | BTN.SPRINT, G = BTN.GADGET | BTN.SPRINT, S = BTN.SPRINT;
 const MOVES: InputFrame[] = [
-  { mx: 127, my: 0, btn: 0 }, { mx: 127, my: 0, btn: J }, { mx: -127, my: 0, btn: 0 }, { mx: -127, my: 0, btn: J }, { mx: 0, my: 0, btn: 0 }, { mx: 0, my: 0, btn: J },
+  { mx: 127, my: 0, btn: S }, { mx: 127, my: 0, btn: J }, { mx: -127, my: 0, btn: S }, { mx: -127, my: 0, btn: J }, { mx: 0, my: 0, btn: 0 }, { mx: 0, my: 0, btn: J },
   { mx: 0, my: 127, btn: 0 }, { mx: 127, my: 0, btn: G }, { mx: -127, my: 0, btn: G }, { mx: 127, my: 0, btn: G | J }, { mx: 0, my: 0, btn: G },
 ];
 interface Node { r: Runner; up: number; move: number; g: number; h: number }
@@ -41,7 +41,7 @@ export class Planner {
   private moves: InputFrame[]; best = 0; done = false; solved = false; tried = 0;
   constructor(private world: World, private field: (x: number, y: number) => number, from: Runner, private limit = 26000, private maxTick = 60 * 60) {
     const g = CHARACTERS[from.ch]!.gadget;
-    this.moves = MOVES.filter((m) => !(m.btn & G) || (world.gadgets && g !== 'plate' && (g !== 'coil' || (m.btn & J) === 0)));
+    this.moves = MOVES.filter((m) => !(m.btn & BTN.GADGET) || (world.gadgets && g !== 'plate' && (g !== 'coil' || !(m.btn & BTN.JUMP))));
     this.add({ ...from }, -1, 0, 0);
   }
   private f(i: number) { const n = this.nodes[i]!; return n.g * 0.045 + n.h; }
@@ -75,10 +75,10 @@ export class Planner {
         for (let m = 0; m < this.moves.length; m++) {
           const q = this.moves[m]!;
           if (q.my && !(n.r.climb || n.r.ground || n.r.vy < 4)) continue;
-          const r = copyRunner({} as Runner, n.r); let trig = false;
-          for (let k = 0; k < CHUNK && r.st === ST.RUN; k++) { this.ev.length = 0; this.world.step(r, q.mx / 127, q.my / 127, q.btn, this.ev); for (const e of this.ev) if (e.k === 'trig' || e.k === 'coin') trig = true; }
+          const r = copyRunner({} as Runner, n.r); let trig = false, bad = false;
+          for (let k = 0; k < CHUNK && r.st === ST.RUN; k++) { this.ev.length = 0; this.world.step(r, q.mx / 127, q.my / 127, q.btn, this.ev); for (const e of this.ev) if (e.k === 'trig' || e.k === 'coin') { trig = true; if (e.k === 'trig' && this.world.byId.get(e.part)?.type === 'snap') bad = true; } }
           if (trig) this.world.reset();
-          if (r.st === ST.DEAD || r.tick > this.maxTick) continue;
+          if (bad || r.st === ST.DEAD || r.tick > this.maxTick) continue;
           if (r.st === ST.DONE) { this.nodes.push({ r, up: i, move: m, g: 0, h: 0 }); this.best = this.nodes.length - 1; this.solved = this.done = true; return; }
           this.add(r, i, m, n.g + CHUNK);
         }
@@ -99,8 +99,18 @@ export function botPlace(level: LevelDef, placed: readonly Placed[], type: PartI
   const d = PARTS[type], a = level.start, b = level.goal;
   const ax = a.x + a.w, ay = a.y, bx = b.x, by = b.y;
   let best: { gx: number; gy: number; o: number } | null = null, score = -1e9;
+  if (isBomb(type)) {
+    // Where it takes away the most trouble and the fewest places to stand on.
+    for (const q of placed) for (let k = 0; k < 6; k++) {
+      const f = footprint(type, 0), g = footprint(q.type, q.o), p = { type, o: 0, gx: q.gx + rng.int(g.w + f.w - 1) - f.w + 1, gy: q.gy + rng.int(g.h + f.h - 1) - f.h + 1 };
+      if (!canPlace(level, placed, p)) continue;
+      const v = blasted(placed, p).reduce((n, b) => n + (PARTS[b.type].group === 'platform' ? -1.5 : b.type === 'coin' || b.type === 'terminal' ? -1 : 2), 0) + rng.next();
+      if (v > score) { score = v; best = p; }
+    }
+    return best ?? { gx: Math.floor(level.w / 2), gy: Math.floor(level.h / 2), o: 0 };
+  }
   for (let i = 0; i < 160; i++) {
-    const k = rng.next(), o = d.orients.length === 1 ? 0 : d.group === 'platform' && type !== 'spring' && type !== 'conveyor' ? (rng.next() < 0.85 ? 0 : 1) : type === 'spring' ? 0 : rng.int(d.orients.length);
+    const k = rng.next(), o = d.orients.length === 1 ? 0 : d.group === 'platform' && type !== 'spring' && type !== 'conveyor' && type !== 'stairs' ? (rng.next() < 0.85 ? 0 : 1) : type === 'spring' ? 0 : rng.int(d.orients.length);
     const p = { type, gx: Math.round(ax + (bx - ax) * k + (rng.next() - 0.5) * 7), gy: Math.round(ay + (by - ay) * k + (rng.next() - 0.6) * 7), o };
     if (!canPlace(level, placed, p)) continue;
     const f = footprint(type, o), cx = p.gx + f.w / 2;
@@ -110,7 +120,7 @@ export function botPlace(level: LevelDef, placed: readonly Placed[], type: PartI
       near = Math.min(near, gapX + Math.abs(top));
       if (cx > s.x && cx < s.x + s.w && top >= 0) under = Math.min(under, top);
     }
-    const v = d.group === 'platform' ? -Math.abs(near - 4) - (under < 4 ? 5 : 0) + rng.next() * 2 : -Math.abs(under - (type === 'pendulum' ? 4 : type === 'crane' ? 5 : 0)) + rng.next() * 3;
+    const v = d.group === 'platform' ? -Math.abs(near - 4) - (under < 4 ? 5 : 0) + rng.next() * 2 : -Math.abs(under - (type === 'pendulum' ? 4 : type === 'crane' ? 5 : type === 'press' || type === 'flail' ? 3 : type === 'bumper' ? 1 : 0)) + rng.next() * 3;
     if (v > score) { score = v; best = p; }
   }
   return best;

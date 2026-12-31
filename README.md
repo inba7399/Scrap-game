@@ -18,12 +18,12 @@ npm start          -> http://localhost:8787
 
 One player creates a room, the others type the 4-letter code or open the invite link. Up to 6 players, bots can fill empty seats, and several people can share one screen.
 
-| | Move | Jump | Special | Place / turn a part |
-|---|---|---|---|---|
-| Keyboard 1 | A D, W S on ladders | Space | Shift | mouse, click, wheel or R |
-| Keyboard 2 | arrow keys | Enter | right Shift | comma to turn |
-| Controller | left stick or D-pad | bottom button | left button or trigger | stick, bottom button, shoulder buttons |
-| Phone | on-screen stick | big button | small button | drag, turn, OK |
+| | Move | Sprint (hold) | Jump | Gadget | Place / turn a part |
+|---|---|---|---|---|---|
+| Keyboard 1 | A D, W S on ladders | left Shift or K | Space | E or F | mouse, click, wheel or R |
+| Keyboard 2 | arrow keys | right Shift or right Ctrl | Enter | full stop or X | comma to turn |
+| Controller | left stick or D-pad | either trigger | bottom button | left button | stick, bottom button, shoulder buttons |
+| Phone | on-screen stick | push the stick to the edge of its ring | big button | small button | drag, turn, OK |
 
 Controllers: pair a PlayStation, Xbox or other Bluetooth controller with the phone or PC first, then press any button in the game. Some browsers only allow controllers on `localhost` or on an `https` address, so on a phone that opens the plain Wi-Fi address a controller may stay silent. A hosted `https` address solves that.
 

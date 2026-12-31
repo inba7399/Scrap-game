@@ -11,8 +11,8 @@ const buzz = () => { if (settings.value.rumble) try { navigator.vibrate?.(8); } 
 
 function Stick({ size }: { size: number }) {
   const base = useRef<HTMLSpanElement>(null), knob = useRef<HTMLElement>(null), zone = useRef<HTMLDivElement>(null), id = useRef(-1), at = useRef({ x: 0, y: 0 }), R = 52 * size;
-  const rest = () => { id.current = -1; touch.x = touch.y = 0; base.current?.classList.remove('held'); if (base.current) base.current.style.transform = ''; if (knob.current) knob.current.style.transform = ''; };
-  useEffect(() => { touch.on = true; return () => { touch.on = false; touch.x = touch.y = 0; }; }, []);
+  const rest = () => { id.current = -1; touch.x = touch.y = 0; touch.sprint = false; base.current?.classList.remove('held', 'fast'); if (base.current) base.current.style.transform = ''; if (knob.current) knob.current.style.transform = ''; };
+  useEffect(() => { touch.on = true; return () => { touch.on = false; touch.x = touch.y = 0; touch.sprint = false; }; }, []);
   const show = () => {
     const z = zone.current!.getBoundingClientRect(), b = base.current!;
     b.style.transform = `translate(${at.current.x - z.left - b.offsetLeft - b.offsetWidth / 2}px, ${at.current.y - z.top - b.offsetTop - b.offsetHeight / 2}px)`;
@@ -24,6 +24,8 @@ function Stick({ size }: { size: number }) {
     if (d > R) { at.current.x += dx * (1 - R / d); at.current.y += dy * (1 - R / d); dx *= R / d; dy *= R / d; show(); }
     knob.current!.style.transform = `translate(${dx}px, ${dy}px)`;
     const f = (v: number) => { const a = Math.abs(v) / R; return a < 0.16 ? 0 : Math.sign(v) * Math.min(1, (a - 0.16) / 0.42); };
+    // At the edge of the ring the runner sprints. Once fast, a small slip of the thumb does not slow it down.
+    const fast = Math.abs(dx) > R * (touch.sprint ? 0.74 : 0.9); if (fast !== touch.sprint) { touch.sprint = fast; base.current!.classList.toggle('fast', fast); if (fast) buzz(); }
     touch.x = f(dx); touch.y = Math.abs(dy) > Math.abs(dx) * 0.6 ? -f(dy) : 0;
   };
   return (

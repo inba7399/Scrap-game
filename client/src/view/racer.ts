@@ -58,7 +58,8 @@ export class Racer {
       if (v.vy > 0) { arms(2.2, 1.7, 0.5, 0.7, 0.3); legs(1.0, -0.25, 1.4, 0.5); w.torso.rz = -0.12; } else { const f = Math.sin(t * 22) * 0.3; arms(1.9 + f, 1.9 - f, 0.4, 0.4, 0.6); legs(0.5, -0.5, 0.5, 0.7); w.torso.rz = -0.05; w.head.rz = -0.1; w.tail1.rz = 0.4; }
     } else {
       // Running: two steps per turn, body leans into it and bounces
-      this.step += sp * dt * 1.75; const a = Math.sin(this.step), b = Math.cos(this.step), g = Math.min(1, sp / 7); arms(-a * 1.1 * g, a * 1.1 * g, 1.0 * g + 0.3, 1.0 * g + 0.3, 0.12); legs(a * 0.95 * g + 0.1, -a * 0.95 * g + 0.1, Math.max(0, -b) * 1.5 * g, Math.max(0, b) * 1.5 * g); w.hips.oy = Math.abs(a) * 0.05 * g; w.torso.rz = -0.2 * g; w.torso.ry = a * 0.22 * g; w.head.rz = 0.12 * g; w.head.ry = -a * 0.15 * g; w.tail1.rz = 0.3 * g + a * 0.12; k = 26;
+      this.step += sp * dt * 1.75; const a = Math.sin(this.step), b = Math.cos(this.step), g = Math.min(1, sp / 7), f = Math.max(0, Math.min(1, (sp - 6.8) / 2.2)), u = g * (0.82 + f * 0.33); // f: how much of a sprint it is
+      arms(-a * 1.1 * u, a * 1.1 * u, 1.0 * g + 0.3 + f * 0.3, 1.0 * g + 0.3 + f * 0.3, 0.12); legs(a * 0.95 * u + 0.1, -a * 0.95 * u + 0.1, Math.max(0, -b) * 1.5 * u, Math.max(0, b) * 1.5 * u); w.hips.oy = Math.abs(a) * (0.05 + f * 0.04) * g; w.torso.rz = -(0.14 + f * 0.26) * g; w.torso.ry = a * 0.22 * g; w.head.rz = (0.1 + f * 0.14) * g; w.head.ry = -a * 0.15 * g; w.tail1.rz = 0.3 * g + a * 0.12; k = 26;
     }
     const f = 1 - Math.exp(-dt * k); for (const j of JOINTS) { const c = this.cur[j], q = w[j]; c.rx = mix(c.rx, q.rx, f); c.ry = mix(c.ry, q.ry, f); c.rz = mix(c.rz, q.rz, f); c.oy = mix(c.oy, q.oy, f); }
     this.squashV += (1 - this.squash) * 420 * dt; this.squashV *= Math.exp(-dt * 13); this.squash = Math.max(0.6, Math.min(1.4, this.squash + this.squashV * dt));

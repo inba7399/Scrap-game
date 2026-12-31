@@ -50,6 +50,8 @@ export type ServerMsg =
   | { t: 'no'; id: number; why: string }
   | { t: 'ev'; e: SimEvent[] }
   | { t: 'emote'; id: number; n: number }
+  /** A bomb went off while building. x, y: its middle. gone: the parts it took along. */
+  | { t: 'boom'; id: number; type: PartId; x: number; y: number; gone: number[] }
   | { t: 'pong'; c: number; s: number }
   | { t: 'error'; code: 'full' | 'nocode' | 'version' | 'closed'; msg: string };
 
@@ -65,7 +67,7 @@ export function packInput(pid: number, tick: number, f: readonly InputFrame[]): 
 export function readInput(b: Uint8Array): { pid: number; tick: number; frames: InputFrame[] } | null {
   if (b.length < 7 || b.length !== 7 + b[6]! * 3) return null;
   const v = new DataView(b.buffer, b.byteOffset, b.byteLength), frames: InputFrame[] = [];
-  for (let i = 0; i < b[6]!; i++) frames.push({ mx: v.getInt8(7 + i * 3), my: v.getInt8(8 + i * 3), btn: b[9 + i * 3]! & 3 });
+  for (let i = 0; i < b[6]!; i++) frames.push({ mx: v.getInt8(7 + i * 3), my: v.getInt8(8 + i * 3), btn: b[9 + i * 3]! & 7 });
   return { pid: b[1]!, tick: v.getUint32(2, true), frames };
 }
 

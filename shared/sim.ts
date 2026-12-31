@@ -79,6 +79,38 @@ export function gateState(l: Live, t: number): { arm: number; light: 'r' | 'y' |
   if (a < FX.gateDown) return { arm: a < FX.gateSwing ? 1 - a / FX.gateSwing : 0, light: a > FX.gateDown - FX.gateWarn ? 'y' : 'r', solid: true };
   return { arm: Math.min(1, (a - FX.gateDown) / FX.gateSwing), light: 'g', solid: false };
 }
+/** open: nothing to stand on. turn: 0 closed, 1 hanging down. warn: the lamp blinks. */
+export function hatchState(l: Live, t: number): { open: boolean; turn: number; warn: boolean } {
+  const a = wrap(t + l.off, FX.hatchPeriod);
+  if (a < FX.hatchShut) return { open: false, turn: a < FX.hatchSwing ? 1 - a / FX.hatchSwing : 0, warn: a > FX.hatchShut - FX.hatchWarn };
+  return { open: true, turn: Math.min(1, (a - FX.hatchShut) / FX.hatchSwing), warn: false };
+}
+/** out: 0 pulled in, 1 all the way out. warn: 0..1 shaking before the slam. hot: it can crush somebody. */
+export function pressState(l: Live, t: number): { out: number; warn: number; hot: boolean } {
+  const a = wrap(t + l.off, FX.pressPeriod), hold = FX.pressDown + FX.pressHold, up = hold + FX.pressUp;
+  if (a < FX.pressDown) { const k = (a + 1) / FX.pressDown; return { out: k * k, warn: 0, hot: true }; }
+  if (a < hold) return { out: 1, warn: 0, hot: true };
+  if (a < up) return { out: 1 - (a - hold) / FX.pressUp, warn: 0, hot: false };
+  const left = FX.pressPeriod - a;
+  return { out: 0, warn: left < FX.pressWarn ? 1 - left / FX.pressWarn : 0, hot: false };
+}
+/** How far the press may go, measured from its middle to the face of the head. */
+export const pressFace = (l: Live, t: number) => 0.6 + pressState(l, t).out * Math.max(0, reachAt(l, t) - 0.6);
+/** 1 while it shocks, 0..0.35 while it hums, 0 when quiet. */
+export function teslaLevel(l: Live, t: number): number {
+  const a = wrap(t + l.off, FX.teslaPeriod);
+  if (a < FX.teslaOn) return 1;
+  const left = FX.teslaPeriod - a;
+  return left < FX.teslaWarn ? 0.35 * (1 - left / FX.teslaWarn) : 0;
+}
+export const flailAngle = (l: Live, t: number) => ((l.dx < 0 ? -1 : 1) * TAU * (t + l.off)) / FX.flailPeriod;
+/** 0 open, 1 shut. */
+export function snapShut(l: Live, t: number): number {
+  const a = t - l.trig;
+  if (l.trig < 0 || a < FX.snapWait || a >= FX.snapCool) return 0;
+  if (a < FX.snapShut) return Math.min(1, (a - FX.snapWait + 1) / 3);
+  return 1 - (a - FX.snapShut) / (FX.snapCool - FX.snapShut);
+}
 /** Distance from the turret of each bolt in the air. Writes into `out`, returns how many. */
 export function boltsAt(l: Live, t: number, out: number[]): number {
   const first = t - 40 - l.off;
@@ -131,9 +163,11 @@ export class World {
         case 'fan': this.fans.push(l); break;
         case 'hole': this.holes.push(l); this.kill.push(l); break;
         case 'crane': this.cranes.push(l); break;
-        case 'dish': case 'coin': case 'terminal': case 'glove': this.touch.push(l); break;
+        case 'hatch': this.addSolid({ ...worldBox(p, { x: 0, y: 0.37, w: 2.6, h: 0.26 }), live: l, oneway: true }); break;
+        case 'snap': this.touch.push(l); this.kill.push(l); break;
+        case 'dish': case 'coin': case 'terminal': case 'glove': case 'bumper': this.touch.push(l); break;
         case 'tnt': this.tnts.push(l); this.kill.push(l); break;
-        case 'spikes': case 'wire': case 'saw': case 'pendulum': case 'crossbow': case 'flame': case 'laser': this.kill.push(l); break;
+        case 'spikes': case 'wire': case 'saw': case 'pendulum': case 'crossbow': case 'flame': case 'laser': case 'press': case 'flail': case 'tesla': this.kill.push(l); break;
       }
     }
     this.measure();
@@ -153,15 +187,16 @@ export class World {
   private measure() {
     const times = [...new Set([-Infinity, ...this.live.map((l) => l.gone).filter((g) => g < Infinity)])].sort((a, b) => a - b);
     for (const l of this.live) {
-      const max = l.type === 'fan' ? FX.fanLen : l.type === 'flame' ? FX.flameLen : l.type === 'crossbow' ? FX.bowMax : 0;
+      const max = l.type === 'fan' ? FX.fanLen : l.type === 'flame' ? FX.flameLen : l.type === 'crossbow' ? FX.bowMax : l.type === 'press' ? FX.pressLen - 0.5 : 0;
       if (!max) continue;
-      const lanes = l.type === 'fan' ? [-0.5, 0.5] : [0];
+      // The press works out of its underside, everything else out of its front.
+      const press = l.type === 'press', ux = press ? l.dy : l.dx, uy = press ? -l.dx : l.dy, lanes = press || l.type === 'fan' ? [-0.5, 0.5] : [0];
       l.reach = times.map((from) => {
-        let len = 0.5;
+        let len = press ? max + 0.5 : 0.5;
         for (const o of lanes) {
           let d = 0.5;
-          while (d < max + 0.5 && !this.solidAt(l.cx + l.dx * (d + 0.25) - l.dy * o, l.cy + l.dy * (d + 0.25) + l.dx * o, l, from)) d += 0.5;
-          len = Math.max(len, d);
+          while (d < max + 0.5 && !this.solidAt(l.cx + ux * (d + 0.25) - uy * o, l.cy + uy * (d + 0.25) + ux * o, l, from)) d += 0.5;
+          len = press ? Math.min(len, d) : Math.max(len, d);
         }
         return { from, len };
       });
@@ -173,9 +208,9 @@ export class World {
     const l = this.byId.get(id);
     if (!l || l.trig === tick) return;
     l.trig = tick;
-    if (l.type !== 'tnt') return;
+    if (l.type !== 'tnt' && l.type !== 'grate') return;
     // Work out every explosion again from the start, so the order of messages does not matter.
-    for (const q of this.live) q.gone = Infinity;
+    for (const q of this.live) q.gone = q.type === 'grate' && q.trig >= 0 ? q.trig + FX.grateWait : Infinity;
     const todo = this.tnts.filter((q) => q.trig >= 0).sort((a, b) => a.trig - b.trig);
     for (let i = 0; i < todo.length; i++) {
       const b = todo[i]!, boom = b.trig + FX.tntFuse;
@@ -187,6 +222,9 @@ export class World {
     }
     this.measure();
   }
+
+  /** Gone for good, not just for this race: a grate that fell is hung up again. */
+  broken(id: number) { const l = this.byId.get(id); return !!l && l.gone < Infinity && !(l.type === 'grate' && l.trig >= 0 && l.gone === l.trig + FX.grateWait); }
 
   /** Put every trap back to how it was at the start. Used by the bots' planner. */
   reset() {
@@ -227,7 +265,7 @@ export class World {
     for (let c = Math.floor(x0) + 3; c <= Math.floor(x1) + 3; c++) {
       for (const s of this.cols[clamp(c, 0, this.cols.length - 1)]!) {
         if ((s.live && s.live.gone <= t) || s.x0 >= x1 || s.x1 <= x0) continue;
-        if (s.oneway && (up || drop || (s.live!.type === 'gate' && !gateState(s.live!, t).solid))) continue;
+        if (s.oneway && (up || drop || (s.live!.type === 'gate' && !gateState(s.live!, t).solid) || (s.live!.type === 'hatch' && hatchState(s.live!, t).open))) continue;
         if (up ? s.y0 >= p.y + HH - 0.05 && s.y0 < ny + HH : s.y1 <= p.y - HH + 0.05 && s.y1 > ny - HH) { ny = up ? s.y0 - HH : s.y1 + HH; this.hit = s; }
       }
     }
@@ -282,8 +320,7 @@ export class World {
     if (pressed & BTN.JUMP) p.jb = MOVE.buffer;
     if (Math.abs(mx) < 0.15) mx = 0; else if (Math.abs(mx) > 0.85) mx = Math.sign(mx);
     if (mx && p.lock <= 0) p.face = Math.sign(mx);
-    let slow = p.snag > 0 ? FX.wireSlow : 1;
-    if (p.sticky) slow *= 0.36;
+    const sprint = !!(btn & BTN.SPRINT), dive = my < -0.7;
     let grav = true;
 
     // Ladder
@@ -312,12 +349,12 @@ export class World {
 
     if (!p.held) {
       // Walking and steering
-      const top = MOVE.run * slow, want = mx * top;
+      const pace = sprint ? MOVE.sprint : MOVE.run, top = p.snag > 0 ? MOVE.sprint * FX.wireSlow : p.sticky === 1 ? pace * 0.36 : pace, want = mx * top;
       const fast = Math.abs(p.vx) > top + 0.1 && Math.sign(p.vx) === Math.sign(mx || p.vx);
-      const grip = p.lock > 0 ? 0.12 : 1;
+      const grip = p.lock > 0 ? 0.12 : p.ground && p.sticky === 2 ? FX.grip : 1;
       if (p.gt <= 0) {
         if (p.climb) p.vx = toward(p.vx, mx * MOVE.climb * 0.75, 90 * DT);
-        else if (p.ground) p.vx = toward(p.vx, want, (mx ? MOVE.accel : MOVE.decel) * grip * DT);
+        else if (p.ground) p.vx = toward(p.vx, want, (!mx ? MOVE.decel : fast && !p.snag && p.sticky !== 1 ? MOVE.ease : MOVE.accel) * grip * DT);
         else p.vx = toward(p.vx, want, (fast || !mx ? MOVE.airDecel : MOVE.airAccel) * grip * DT);
       }
 
@@ -336,7 +373,7 @@ export class World {
       // Jumping
       if (p.jb > 0) {
         if (p.ground || p.coy > 0 || p.climb) {
-          p.vy = MOVE.jump * (p.sticky ? 0.66 : p.snag ? 0.72 : 1); p.vx += p.sv; p.sv = 0; p.jb = 0; p.coy = 0; p.ground = 0; p.cut = 1; p.climb = 0; onLadder = false;
+          p.vy = MOVE.jump * (p.sticky === 1 ? 0.66 : p.snag ? 0.72 : 1); p.vx += p.sv; p.sv = 0; p.jb = 0; p.coy = 0; p.ground = 0; p.cut = 1; p.climb = 0; onLadder = false;
           ev.push({ k: 'jump', pid: p.id, x: p.x, y: p.y });
         } else if (p.wcoy > 0) {
           p.vx = -p.wdir * MOVE.wallX; p.vy = MOVE.wallY; p.face = -p.wdir; p.lock = MOVE.wallLock; p.jb = 0; p.wcoy = 0; p.cut = 1; p.wall = 0;
@@ -349,6 +386,7 @@ export class World {
       // Gravity and falling
       if (grav) p.vy -= (p.vy > 0 ? (p.cut && !(btn & BTN.JUMP) ? MOVE.gravCut : MOVE.gravUp) : MOVE.gravDown) * DT;
       let fall: number = MOVE.fallMax;
+      if (dive && grav && p.vy < 6 && !p.wall) { p.vy -= MOVE.dive * DT; fall = MOVE.diveMax; }
       if (p.wall && mx * p.wall > 0.3 && p.vy < 0) {
         const w = this.wallAt(p, p.wall, 0.06, t);
         fall = w?.live?.type === 'sticky' ? 0 : MOVE.slide;
@@ -385,17 +423,35 @@ export class World {
 
     // Move, left-right first, then up-down
     this.hit = null;
-    const wantX = p.x + (p.vx + p.wx + (p.ground ? p.sv : 0)) * DT, nx = this.hitX(p, wantX, t);
+    const wantX = p.x + (p.vx + p.wx + (p.ground ? p.sv : 0)) * DT, dirX = wantX > p.x ? 1 : -1; let nx = this.hitX(p, wantX, t);
+    // Feet that just miss an edge still make it.
+    if (this.hit && !p.ground && !p.climb && !p.held && mx * dirX > 0.3 && p.vy < 6) {
+      const s = this.hit as SolidR, up = s.y1 + HH + 0.002 - p.y;
+      if (up > 0 && up < MOVE.ledge && (!s.live || s.live.type !== 'spikes' && s.live.type !== 'saw')) {
+        this.hit = null; const y = this.hitY(p, p.y + up, t, false);
+        if (!this.hit) { const old = p.y; p.y = y; nx = this.hitX(p, wantX, t); if (this.hit) p.y = old; else p.vy = Math.max(p.vy, 0); }
+        if (this.hit) { this.hit = null; nx = this.hitX(p, wantX, t); }
+      }
+    }
     if (this.hit) { const h = (this.hit as SolidR).live; this.bump(p, h, wantX > p.x ? 1 : -1, 0, t, ev); if (nx !== wantX && !p.lock) p.vx = 0; p.wx = 0; }
     p.x = nx;
     this.hit = null;
-    const was = p.ground, fell = p.vy, wantY = p.y + p.vy * DT, ny = this.hitY(p, wantY, t, my < -0.6);
+    const was = p.ground, fell = p.vy, wantY = p.y + p.vy * DT; let ny = this.hitY(p, wantY, t, my < -0.6);
+    // A head that only clips a corner slides past it.
+    if (this.hit && fell > 0 && !p.held) {
+      const s = this.hit as SolidR, l = p.x + HW - s.x0, r = s.x1 - (p.x - HW), by = l < r ? -l - 0.001 : r + 0.001;
+      if (Math.abs(by) < MOVE.nudge && by * mx >= -0.1) {
+        const keep = this.hit; this.hit = null; const x = this.hitX(p, p.x + by, t), free = !this.hit; this.hit = null;
+        const old = p.x; if (free) { p.x = x; const y = this.hitY(p, wantY, t, false); if (this.hit) p.x = old; else ny = y; }
+        if (p.x === old) this.hit = keep;
+      }
+    }
     const floor = this.hit as SolidR | null;
     p.y = ny;
     if (floor && fell <= 0) {
       p.ground = 1; p.coy = MOVE.coyote; p.vy = 0; p.climb = 0;
       const l = floor.live;
-      p.sticky = l?.type === 'sticky' ? 1 : 0;
+      p.sticky = l?.type === 'sticky' ? 1 : l?.type === 'grease' ? 2 : 0;
       p.sv = l?.type === 'conveyor' ? (l.p.o & 1 ? -1 : 1) * FX.conveyorSpeed : 0;
       if (!was && fell < -6) ev.push({ k: 'land', pid: p.id, x: p.x, y: p.y });
       this.bump(p, l, 0, -1, t, ev);
@@ -418,6 +474,7 @@ export class World {
   private bump(p: Runner, l: Live | null, nx: number, ny: number, t: number, ev: SimEvent[]) {
     if (!l) return;
     if (l.type === 'tnt') { if (l.trig < 0) { this.trigger(l.id, t); ev.push({ k: 'trig', part: l.id, tick: t, pid: p.id }); } return; }
+    if (l.type === 'grate' && ny < 0 && l.trig < 0) { this.trigger(l.id, t); ev.push({ k: 'trig', part: l.id, tick: t, pid: p.id }); return; }
     if (l.type !== 'spring') return;
     // The spring's open end is "up" in its own space, which is its facing turned by a quarter.
     const ux = -l.dy, uy = l.dx;
@@ -440,6 +497,22 @@ export class World {
           p.punch = l.trig; p.push = l.id; p.pushT = t; p.held = 0; p.climb = 0; p.gt = 0; p.cut = 0; p.ground = 0;
           p.vx = l.dx * FX.gloveForce + (l.dx ? 0 : p.vx); p.vy = l.dy ? l.dy * FX.gloveForce : 8; p.lock = 22;
         }
+        continue;
+      }
+      if (l.type === 'bumper') {
+        const ax = dx - clamp(dx, -HW, HW), ay = dy - clamp(dy, -HH, HH);
+        if (ax * ax + ay * ay > FX.bumperR * FX.bumperR) continue;
+        const d = Math.hypot(dx, dy * 0.75) || 1, bx = dx / d, by = (dy * 0.75) / d;
+        if (p.vx * bx + p.vy * by > 9) continue; // already on the way out
+        p.vx = bx * FX.bumperForce; p.vy = by * FX.bumperForce + (Math.abs(by) < 0.7 ? 5 : 1); p.lock = Math.abs(bx) > 0.4 ? 12 : 4; p.cut = 0; p.ground = 0; p.coy = 0; p.climb = 0; p.gt = 0; p.held = 0;
+        p.ga = Math.max(p.ga, 1); p.push = l.id; p.pushT = t;
+        ev.push({ k: 'spring', pid: p.id, part: l.id, x: p.x, y: p.y });
+        continue;
+      }
+      if (l.type === 'snap') {
+        if (l.trig >= 0 && t - l.trig < FX.snapCool && t >= l.trig) continue;
+        const [sx, sy] = turn('snap', l.p.o, 0, -0.3), side = l.dy !== 0;
+        if (Math.abs(dx - sx) < 0.28 + (side ? HW - 0.1 : HW - 0.08) && Math.abs(dy - sy) < 0.22 + HH) { this.trigger(l.id, t); ev.push({ k: 'trig', part: l.id, tick: t, pid: p.id }); }
         continue;
       }
       if (Math.abs(dx) > 0.38 + HW || Math.abs(dy) > 0.42 + HH) continue;
@@ -486,6 +559,14 @@ export class World {
         }
         case 'flame': if (flameLevel(l, t) === 1) { const len = Math.min(FX.flameLen, reachAt(l, t) - 0.5); if (len > 0) hit = inBox(l, 0.5 + len / 2, 0, len, 0.55); } break;
         case 'laser': hit = laserLevel(l, t) === 1 && inBox(l, 0, 0, 2.4, 0.1); break;
+        case 'press': {
+          const s = pressState(l, t); if (!s.hot) break;
+          const face = pressFace(l, t); hit = inBox(l, 0, -0.5 - (face - 0.5) / 2, FX.pressWide - 0.1, face - 0.5);
+          break;
+        }
+        case 'tesla': hit = teslaLevel(l, t) === 1 && inBall(l.cx, l.cy, FX.teslaR - 0.1); break;
+        case 'flail': { const a = flailAngle(l, t); hit = inBall(l.cx + Math.cos(a) * FX.flailLen, l.cy + Math.sin(a) * FX.flailLen, FX.flailR - 0.04); break; }
+        case 'snap': { const a = t - l.trig; hit = l.trig >= 0 && a >= FX.snapWait && a < FX.snapWait + FX.snapBite && inBox(l, 0, -0.2, 0.8, 0.6); break; }
         case 'hole': hit = Math.hypot(p.x - l.cx, p.y - l.cy) < FX.holeCore + 0.2; break;
       }
       if (hit) { this.die(p, t, l.type, l, ev); if (p.st !== ST.RUN || p.inv > t) return; }

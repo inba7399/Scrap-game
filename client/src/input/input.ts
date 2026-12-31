@@ -6,19 +6,19 @@ import { settings } from '../store.ts';
 
 export type Source = 'any' | 'arrows' | `pad${number}`;
 export type Brand = 'xbox' | 'ps' | 'switch' | 'other';
-export type Action = 'jump' | 'gadget' | 'turn' | 'back' | 'menu' | 'emote';
+export type Action = 'jump' | 'sprint' | 'gadget' | 'turn' | 'back' | 'menu' | 'emote';
 /** Buttons pressed since the last frame, for menus and building. */
 export interface Taps { up: boolean; down: boolean; left: boolean; right: boolean; ok: boolean; back: boolean; turn: boolean; turnBack: boolean; menu: boolean; emote: number }
-interface PadState { x: number; y: number; jump: boolean; gadget: boolean; ok: boolean; back: boolean; turn: boolean; turnBack: boolean; menu: boolean; emote: number; up: boolean; down: boolean; left: boolean; right: boolean }
+interface PadState { x: number; y: number; jump: boolean; sprint: boolean; gadget: boolean; ok: boolean; back: boolean; turn: boolean; turnBack: boolean; menu: boolean; emote: number; up: boolean; down: boolean; left: boolean; right: boolean }
 export type PadMap = Partial<Record<Action, number>>;
 
 const KEYS = {
-  left: ['KeyA'], right: ['KeyD'], up: ['KeyW'], down: ['KeyS'], jump: ['Space'], gadget: ['ShiftLeft', 'KeyF'], turn: ['KeyR', 'KeyE'], turnBack: ['KeyQ'],
+  left: ['KeyA'], right: ['KeyD'], up: ['KeyW'], down: ['KeyS'], jump: ['Space'], sprint: ['ShiftLeft', 'KeyK'], gadget: ['KeyE', 'KeyF'], turn: ['KeyR', 'KeyE'], turnBack: ['KeyQ'],
 };
-const ARROWS = { left: ['ArrowLeft'], right: ['ArrowRight'], up: ['ArrowUp'], down: ['ArrowDown'], jump: ['Enter', 'Slash', 'NumpadEnter', 'KeyZ'], gadget: ['ShiftRight', 'Period', 'KeyX'], turn: ['Comma', 'KeyC'], turnBack: [] as string[] };
+const ARROWS = { left: ['ArrowLeft'], right: ['ArrowRight'], up: ['ArrowUp'], down: ['ArrowDown'], jump: ['Enter', 'Slash', 'NumpadEnter', 'KeyZ'], sprint: ['ShiftRight', 'ControlRight'], gadget: ['Period', 'KeyX'], turn: ['Comma', 'KeyC'], turnBack: [] as string[] };
 const down = new Set<string>(), hit = new Set<string>();
 
-export const touch = { on: false, x: 0, y: 0, jump: false, gadget: false, taps: new Set<'turn' | 'ok' | 'menu'>() };
+export const touch = { on: false, x: 0, y: 0, jump: false, sprint: false, gadget: false, taps: new Set<'turn' | 'ok' | 'menu'>() };
 export let lastUsed: 'keys' | 'pad' | 'touch' = matchMedia('(pointer: coarse)').matches ? 'touch' : 'keys';
 export let lastPad: number = -1;
 const listeners = new Set<() => void>();
@@ -32,7 +32,7 @@ addEventListener('keydown', (e) => {
   use('keys');
 });
 addEventListener('keyup', (e) => down.delete(e.code));
-addEventListener('blur', () => { down.clear(); touch.x = touch.y = 0; touch.jump = touch.gadget = false; });
+addEventListener('blur', () => { down.clear(); touch.x = touch.y = 0; touch.jump = touch.sprint = touch.gadget = false; });
 addEventListener('pointerdown', (e) => use(e.pointerType === 'mouse' ? 'keys' : 'touch'), true);
 addEventListener('gamepadconnected', () => listeners.forEach((f) => f()));
 addEventListener('gamepaddisconnected', () => { if (lastUsed === 'pad') lastUsed = matchMedia('(pointer: coarse)').matches ? 'touch' : 'keys'; listeners.forEach((f) => f()); });
@@ -47,7 +47,7 @@ export function brandOf(id: string): Brand {
 export const pads = (): Gamepad[] => (navigator.getGamepads ? [...navigator.getGamepads()].filter((p): p is Gamepad => !!p && p.connected) : []);
 export const padOf = (s: Source) => (s.startsWith('pad') ? pads().find((p) => p.index === Number(s.slice(3))) : undefined);
 
-const DEFAULT: Record<Action, number[]> = { jump: [0], gadget: [2, 5, 7], turn: [2, 5], back: [1], menu: [9], emote: [3] };
+const DEFAULT: Record<Action, number[]> = { jump: [0], sprint: [7, 6], gadget: [2, 5], turn: [2, 5], back: [1], menu: [9], emote: [3] };
 const now: Record<number, PadState> = {}, before: Record<number, PadState> = {};
 let raw: Record<number, boolean[]> = {};
 /** Set by the settings screen while it waits for a button. */
@@ -65,7 +65,7 @@ function readPad(p: Gamepad): PadState {
   const len = Math.hypot(x, y), dead = 0.22;
   if (len < dead) x = y = 0; else { const k = Math.min(1, (len - dead) / (0.92 - dead)) / len; x *= k; y *= k; }
   if (l || r) x = r ? 1 : -1; if (u || d) y = u ? 1 : -1;
-  return { x, y, jump: a('jump'), gadget: a('gadget'), ok: a('jump'), back: a('back'), turn: a('turn'), turnBack: map.turn === undefined && b(4), menu: a('menu'), emote: a('emote') ? 1 : 0, up: y > 0.55, down: y < -0.55, left: x < -0.55, right: x > 0.55 };
+  return { x, y, jump: a('jump'), sprint: a('sprint'), gadget: a('gadget'), ok: a('jump'), back: a('back'), turn: a('turn'), turnBack: map.turn === undefined && b(4), menu: a('menu'), emote: a('emote') ? 1 : 0, up: y > 0.55, down: y < -0.55, left: x < -0.55, right: x > 0.55 };
 }
 
 const claimed = new Set<Source>();
@@ -90,16 +90,18 @@ export function endFrame() { hit.clear(); touch.taps.clear(); }
 
 const any = (codes: string[], set: Set<string>) => codes.some((c) => set.has(c));
 export function frame(s: Source): InputFrame {
-  let x = 0, y = 0, jump = false, gadget = false;
+  let x = 0, y = 0, jump = false, sprint = false, gadget = false;
   for (const k of sets(s)) {
     x += (any(k.right, down) ? 1 : 0) - (any(k.left, down) ? 1 : 0); y += (any(k.up, down) ? 1 : 0) - (any(k.down, down) ? 1 : 0);
     // A quick tap between two frames still counts.
-    jump ||= any(k.jump, down) || any(k.jump, hit); gadget ||= any(k.gadget, down) || any(k.gadget, hit);
+    sprint ||= any(k.sprint, down); jump ||= any(k.jump, down) || any(k.jump, hit); gadget ||= any(k.gadget, down) || any(k.gadget, hit);
   }
-  for (const i of mine(s)) { const p = now[i]; if (!p) continue; x += p.x; y += p.y; jump ||= p.jump; gadget ||= p.gadget; }
-  if (s === 'any') { x += touch.x; y += touch.y; jump ||= touch.jump; gadget ||= touch.gadget; }
+  for (const i of mine(s)) { const p = now[i]; if (!p) continue; x += p.x; y += p.y; jump ||= p.jump; sprint ||= p.sprint; gadget ||= p.gadget; }
+  if (s === 'any') { x += touch.x; y += touch.y; jump ||= touch.jump; sprint ||= touch.sprint; gadget ||= touch.gadget; }
+  // "Always sprint" turns the button around: hold it to go slowly. The stick on the glass has its own way to tell.
+  if (settings.value.autoSprint && !(s === 'any' && touch.x)) sprint = !sprint;
   const q = (v: number) => Math.round(Math.max(-1, Math.min(1, v)) * 127);
-  return { mx: q(x), my: q(y), btn: (jump ? BTN.JUMP : 0) | (gadget ? BTN.GADGET : 0) };
+  return { mx: q(x), my: q(y), btn: (jump ? BTN.JUMP : 0) | (sprint ? BTN.SPRINT : 0) | (gadget ? BTN.GADGET : 0) };
 }
 const hold = new Map<string, number>();
 /** Arrow keys and sticks repeat while they are held. */

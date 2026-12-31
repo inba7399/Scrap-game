@@ -1,4 +1,4 @@
-import { PARTS, type Box, type PartId } from './catalog.ts';
+import { isBomb, PARTS, type Box, type PartId } from './catalog.ts';
 import type { LevelDef } from './levels.ts';
 
 /** A part standing in the course. gx, gy: lower left cell of its turned footprint. */
@@ -37,9 +37,15 @@ const zone = (z: { x: number; y: number; w: number; h: number }): Rect => ({ x0:
 export function canPlace(level: LevelDef, placed: readonly Placed[], p: Pick<Placed, 'type' | 'gx' | 'gy' | 'o'>): boolean {
   const c = cellsOf(p);
   if (c.x0 < 0 || c.y0 < 0 || c.x1 > level.w || c.y1 > level.h) return false;
+  if (isBomb(p.type)) return true;
   if (hits(c, zone(level.start)) || hits(c, zone(level.goal))) return false;
   for (const s of level.solids) if (hits(c, zone(s))) return false;
   for (const f of level.fixed) if (hits(c, cellsOf(f))) return false;
   for (const q of placed) if (hits(c, cellsOf(q))) return false;
   return true;
+}
+/** What a bomb takes away: every part it touches, and the other half of a pair of dishes. */
+export function blasted(placed: readonly Placed[], p: Pick<Placed, 'type' | 'gx' | 'gy' | 'o'>): Placed[] {
+  const c = cellsOf(p), hit = placed.filter((q) => hits(c, cellsOf(q))), ids = new Set(hit.map((q) => q.id));
+  return placed.filter((q) => ids.has(q.id) || (q.link !== undefined && ids.has(q.link)));
 }

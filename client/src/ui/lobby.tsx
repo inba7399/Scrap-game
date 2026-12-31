@@ -6,7 +6,7 @@ import { LEVELS } from '../../../shared/levels.ts';
 import { TARGET, type Length, type Seat } from '../../../shared/protocol.ts';
 import { colorOf } from '../game.ts';
 import { device, isHost, mine, offline, pictures, room, setSettings, settings, sources } from '../store.ts';
-import { Btn, Choice, Face, SeatFace, Toggle, cx, game, openPanel, phoneLike, shareRoom, useFocus } from './bits.tsx';
+import { Btn, Choice, Face, FullBtn, SeatFace, Toggle, cx, game, openPanel, phoneLike, shareRoom, useFocus } from './bits.tsx';
 import { Act, GadgetIcon, Icon, padCount } from './icons.tsx';
 import { Stencil } from './stencil.tsx';
 import { LoadGauge } from './title.tsx';
@@ -87,6 +87,7 @@ export function LobbyScreen() {
       </div>
       <div class="col right">
         <div class="tools">
+          <FullBtn bare />
           <Btn icon="help" label="How to play" bare cls={settings.value.seenHelp ? '' : 'new'} onClick={() => openPanel('help')} />
           <Btn icon="gear" label="Settings" bare onClick={() => openPanel('settings')} />
           <Btn kind="bad" icon="back" label="Leave" onClick={() => game.leave()} />

@@ -6,6 +6,7 @@ import type { Session } from '../net/session.ts';
 
 export interface GhostPart { pid: number; type: PartId; gx: number; gy: number; o: number; ok: boolean; mine: boolean }
 export interface View {
+  /** A bomb went off while building. */ boom(type: PartId, x: number, y: number): void;
   state(s: RoomState | null, old: RoomState | null): void;
   event(e: SimEvent, own: boolean): void;
   emote(pid: number, n: number): void;

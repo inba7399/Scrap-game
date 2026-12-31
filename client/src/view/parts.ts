@@ -3,20 +3,28 @@ import * as THREE from 'three';
 import { FX, PARTS, type PartId } from '../../../shared/catalog.ts';
 import { DT } from '../../../shared/const.ts';
 import type { Placed } from '../../../shared/geom.ts';
-import { ballAngle, boltsAt, flameLevel, gateState, gloveOut, laserLevel, magnetX, reachAt, type Live, type World } from '../../../shared/sim.ts';
+import { ballAngle, boltsAt, flailAngle, flameLevel, gateState, gloveOut, hatchState, laserLevel, magnetX, pressFace, pressState, reachAt, snapShut, teslaLevel, type Live, type World } from '../../../shared/sim.ts';
 import { ink } from './gl.ts';
 import { buffer, merge, shape, type Geo, type Model } from './models.ts';
 
 export type PartSet = Map<string, Model>;
-const GROUP_COLOR = { platform: '#a9713f', hazard: '#9a4a34', machine: '#6d7680', special: '#c79a3a' } as const;
+const GROUP_COLOR = { platform: '#a9713f', hazard: '#9a4a34', machine: '#6d7680', special: '#c79a3a', bomb: '#2c2a33' } as const;
 const cache = new Map<Geo, THREE.BufferGeometry>();
 const gb = (g: Geo) => { let b = cache.get(g); if (!b) cache.set(g, (b = buffer(g))); return b; };
 const TAU = Math.PI * 2, M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), E = new THREE.Euler(0, 0, 0, 'ZYX');
 const set = (m: THREE.InstancedMesh, i: number, x: number, y: number, z: number, rz = 0, s: number | [number, number, number] = 1, ry = 0) => { M.compose(P.set(x, y, z), Q.setFromEuler(E.set(0, ry, rz)), typeof s === 'number' ? S.set(s, s, s) : S.set(...s)); m.setMatrixAt(i, M); };
 
-const beamGeo = shape(new THREE.BoxGeometry(1, 0.09, 0.09), '#ff5a48', 'glow'), blob = shape(new THREE.IcosahedronGeometry(1, 1), '#ffffff', 'glow'), rod = shape(new THREE.BoxGeometry(0.06, 1, 0.06), '#2a2d35', 'metal'), streak = shape(new THREE.BoxGeometry(0.7, 0.035, 0.035), '#d8ecff', 'glow');
+const beamGeo = shape(new THREE.BoxGeometry(1, 0.09, 0.09), '#ff5a48', 'glow'), blob = shape(new THREE.IcosahedronGeometry(1, 1), '#ffffff', 'glow'), rod = shape(new THREE.BoxGeometry(0.06, 1, 0.06), '#2a2d35', 'metal'), streak = shape(new THREE.BoxGeometry(0.7, 0.035, 0.035), '#d8ecff', 'glow'), arc = shape(new THREE.BoxGeometry(1, 0.07, 0.07), '#a8f6ff', 'glow');
+/** Same number in, same number out: lightning that looks wild and needs no memory. */
+const jag = (n: number) => { const s = Math.sin(n * 127.1) * 43758.5453; return (s - Math.floor(s)) * 2 - 1; };
+/** Where the fuse of a bomb burns. */
+const FUSE: Partial<Record<PartId, [number, number, number]>> = { bomb: [0.385, 0.46, 0.085], bigbomb: [0.76, 1.27, 0.15] };
 
 const NONE: Geo = { pos: new Float32Array(0), nor: new Float32Array(0), col: new Uint8Array(0), idx: new Uint32Array(0) };
+const LAMP: [number, number, number] = [-1.4, 0.04, 0.655];
+/** These move or fall as a whole, so they are never melted into the still mesh. */
+const WHOLE: ReadonlySet<PartId> = new Set<PartId>(['tnt', 'grate']);
+const FALL = 45;
 /** Stand-in shapes, used only when a model is missing. */
 export function baseOf(set: PartSet, type: PartId): Geo {
   const q = set.get(type), m = q?.base; if (m) return m; if (q) return NONE;
@@ -52,6 +60,13 @@ export class PartView {
       case 'hole': bit('swirl'); bit('core'); break;
       case 'crane': bit('magnet'); bit('trolley'); bit('rod', rod); break;
       case 'terminal': bit('screen'); break;
+      case 'hatch': bit('left'); bit('right'); bit('lamp'); break;
+      case 'press': bit('shaft'); bit('head'); break;
+      case 'flail': bit('ball'); lot('link', 11); break;
+      case 'snap': bit('jawl'); bit('jawr'); break;
+      case 'tesla': bit('orb'); lot('arc', 32, arc); break;
+      case 'bumper': bit('cap'); break;
+      case 'bomb': case 'bigbomb': bit('spark'); break;
     }
   }
   private mesh(g: Geo) { const q = new THREE.Mesh(gb(g), this.mats.main); q.layers.enable(1); return q; }
@@ -102,6 +117,41 @@ export class PartView {
       case 'coin': { const q = b.get('coin'); if (q) { q.visible = !w?.coins.has(l.id); q.rotation.y = sec * 2.4; q.position.y = Math.sin(sec * 3 + l.id) * 0.07; } break; }
       case 'hole': { const q = b.get('swirl'); if (q) { q.rotation.z = -sec * 3.2; q.scale.setScalar(1 + Math.sin(sec * 4) * 0.05); } break; }
       case 'crane': { const x = (magnetX(l, t) - l.cx) * 1, y = -FX.craneDrop + 0.32, q = b.get('magnet'), k = b.get('trolley'), c = b.get('rod'); if (q) { q.position.set(x, y, 0); q.rotation.z = Math.cos(((t + l.off) * TAU) / FX.cranePeriod) * 0.06; } if (k) k.position.set(x, -0.5, 0); if (c) { c.position.set(x, (y - 0.68) / 2, 0); c.scale.y = -0.68 - y; } break; }
+      case 'hatch': {
+        const h = hatchState(l, t), a = h.turn * 1.4, q = b.get('left'), k = b.get('right'), c = b.get('lamp');
+        if (q) { q.position.set(-1.4, 0.5, 0); q.rotation.z = -a; } if (k) { k.position.set(1.4, 0.5, 0); k.rotation.z = a; }
+        if (c) { c.position.set(...LAMP); c.material = h.open || (h.warn && Math.floor(t / 6) % 2) ? this.mats.main : this.mats.dark; } break;
+      }
+      case 'press': {
+        const s = pressState(l, t), top = -((w ? pressFace(l, t) : 0.6 + s.out * (FX.pressLen - 0.6)) - FX.pressTall), jit = s.warn * Math.sin(t * 2.3) * 0.035, q = b.get('head'), k = b.get('shaft');
+        if (q) q.position.set(jit, top, 0); if (k) { k.position.set(jit, 0, 0); k.scale.y = Math.max(0.05, -top); } break;
+      }
+      case 'flail': {
+        const a = flailAngle(l, t), m1 = l.dx < 0 ? -1 : 1, ux = Math.cos(a) * m1, uy = Math.sin(a), q = b.get('ball'); if (q) { q.position.set(ux * FX.flailLen, uy * FX.flailLen, 0); q.rotation.z = a * m1; }
+        if ((m = this.many.get('link'))) { const r = Math.atan2(uy, ux) + Math.PI / 2; for (let i = 0; i < 11; i++) { const d = 0.15 + i * 0.2; set(m, i, ux * d, uy * d, 0, r, 1, i % 2 ? Math.PI / 2 : 0); } m.instanceMatrix.needsUpdate = true; } break;
+      }
+      case 'snap': { const a = 0.55 + snapShut(l, t) * 0.85, q = b.get('jawl'), k = b.get('jawr'); if (q) { q.position.set(0, -0.42, 0); q.rotation.z = -a; } if (k) { k.position.set(0, -0.42, 0); k.rotation.z = a; } break; }
+      case 'tesla': {
+        const f = teslaLevel(l, t), q = b.get('orb'); if (q) { q.position.set(0, 0.42, 0); q.scale.setScalar(f === 1 ? 1.25 + Math.sin(t * 1.7) * 0.2 : 0.85 + f * (1 + Math.sin(t * 0.9) * 0.5)); }
+        if ((m = this.many.get('arc'))) {
+          // Eight bolts of four pieces. While it hums they are short, during the shock they reach the full circle.
+          const beat = Math.floor(t / 3), R = f === 1 ? FX.teslaR : f > 0 ? 0.35 + f * 1.4 : 0;
+          for (let i = 0; i < 8; i++) {
+            const dir = (i / 8) * TAU + jag(i + beat * 3.7) * 0.35, ca = Math.cos(dir), sa = Math.sin(dir); let x = 0, y = 0.2;
+            for (let j = 1; j <= 4; j++) {
+              const d = (j / 4) * R, o = j < 4 ? jag(i * 7 + j * 31 + beat * 1.9) * 0.16 * R : 0, nx = ca * d - sa * o, ny = sa * d + ca * o + 0.2 * (1 - j / 4), len = Math.hypot(nx - x, ny - y);
+              set(m, i * 4 + j - 1, (x + nx) / 2, (y + ny) / 2, 0.25 + 0.1 * (i % 3), Math.atan2(ny - y, nx - x), R ? [len, f === 1 ? 1.5 - j * 0.25 : 0.6, 1] : 0); x = nx; y = ny;
+            }
+          }
+          m.instanceMatrix.needsUpdate = true;
+        } break;
+      }
+      case 'bumper': { const q = b.get('cap'), a = (t - this.pop) * DT; if (q) { q.position.z = 0.4; q.scale.setScalar(a >= 0 && a < 0.5 ? 1 + Math.exp(-a * 8) * Math.cos(a * 34) * 0.35 : 1); } break; }
+      case 'grate': {
+        const a = l.trig >= 0 ? t - l.trig : -1, fall = (t - l.gone) * DT, g = this.group;
+        if (fall > 0) { g.position.set(0, -26 * fall * fall, 0); g.rotation.z = fall * 0.9; } else { const s = a >= 0 ? 0.02 + 0.05 * (a / FX.grateWait) : 0; g.position.set(Math.sin(t * 2.1) * s, a >= 0 ? -0.05 - Math.abs(Math.sin(t * 1.3)) * s : 0, 0); g.rotation.z = Math.sin(t * 1.7) * s * 0.35; } break;
+      }
+      case 'bomb': case 'bigbomb': { const q = b.get('spark'); if (q) { q.position.set(...FUSE[this.type]!); q.rotation.z = t; q.scale.setScalar(1 + Math.sin(t * 1.7) * 0.4); } break; }
       case 'terminal': { const q = b.get('screen'); if (q) q.position.set(-0.03, 0.5, 0.47); break; }
     }
   }
@@ -126,18 +176,18 @@ export class PartsLayer {
     for (const [id, q] of this.views) if (!keep.has(id)) { q.v.dispose(); this.views.delete(id); }
     for (const l of live) {
       const old = this.views.get(l.id); if (old && old.v.type === l.type && old.l.p.o === l.p.o && old.l.cx === l.cx && old.l.cy === l.cy) { old.l = l; continue; }
-      old?.v.dispose(); const v = new PartView(this.set, l.type, this.m, l.type === 'tnt'); v.group.matrixAutoUpdate = true; const [r, f] = PARTS[l.type].orients[l.p.o % PARTS[l.type].orients.length]!;
+      old?.v.dispose(); const v = new PartView(this.set, l.type, this.m, WHOLE.has(l.type)); v.group.matrixAutoUpdate = true; const [r, f] = PARTS[l.type].orients[l.p.o % PARTS[l.type].orients.length]!;
       const holder = new THREE.Group(); holder.position.set(l.cx, l.cy, 0); holder.rotation.z = (r * Math.PI) / 2; holder.scale.x = f && l.type !== 'conveyor' ? -1 : 1; holder.add(v.group); this.root.add(holder); this.views.set(l.id, { v, l });
     }
     this.melt(-Infinity);
   }
   private melt(t: number) {
     this.goneAt = t; this.still?.geometry.dispose(); this.still?.removeFromParent(); this.still = null;
-    const list = [...this.views.values()].filter((q) => q.l.type !== 'tnt' && q.l.gone > t && (q.l.type !== 'coin')).map((q) => ({ geo: baseOf(this.set, q.l.type), m: place(q.l.type, q.l.p.o, q.l.cx, q.l.cy) }));
+    const list = [...this.views.values()].filter((q) => !WHOLE.has(q.l.type) && q.l.gone > t && (q.l.type !== 'coin')).map((q) => ({ geo: baseOf(this.set, q.l.type), m: place(q.l.type, q.l.p.o, q.l.cx, q.l.cy) }));
     if (!list.length) return; this.still = new THREE.Mesh(buffer(merge(list)), this.m.main); this.still.layers.enable(1); this.still.matrixAutoUpdate = false; this.root.add(this.still);
   }
   update(t: number, w: World | null) {
-    let last = -Infinity; for (const { v, l } of this.views.values()) { const on = l.gone > t; if (!on) last = Math.max(last, l.gone); v.group.visible = on; if (on) v.update(l, t, w); }
+    let last = -Infinity; for (const { v, l } of this.views.values()) { const on = l.gone + (l.type === 'grate' ? FALL : 0) > t; if (!on) last = Math.max(last, l.gone); v.group.visible = on; if (on) v.update(l, t, w); }
     if (last !== -Infinity && last > this.goneAt) this.melt(t); else if (last === -Infinity && this.goneAt !== -Infinity) this.melt(-Infinity);
   }
   get(id: number) { return this.views.get(id)?.v; }

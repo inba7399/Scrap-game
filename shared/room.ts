@@ -1,9 +1,9 @@
 /** One match, from the lobby to the winner. It does not know about sockets: the Node server, the
  *  browser (solo and couch play without internet) and the tests all drive it the same way. */
 import { MAX_PLAYERS, MS_PER_TICK, PHASE_TIME, TPS } from './const.ts';
-import { PART_IDS, PARTS, type PartId } from './catalog.ts';
+import { isBomb, PART_IDS, PARTS, type PartId } from './catalog.ts';
 import { CHARACTERS } from './characters.ts';
-import { canPlace, cellsOf, type Placed } from './geom.ts';
+import { blasted, canPlace, cellsOf, center, type Placed } from './geom.ts';
 import { LEVELS, levelById } from './levels.ts';
 import { TARGET, packSnap, readInput, type Award, type ClientMsg, type InputFrame, type Phase, type RoomState, type Seat, type ServerMsg } from './protocol.ts';
 import { Rng } from './rng.ts';
@@ -28,6 +28,7 @@ export class Room {
   private brains = new Map<number, Brain>();
   private rng: Rng; private nextSeat = 1; private nextPart = 1; private now = 0;
   private lastSnap = -99; private overAt = 0; private traps = new Map<number, number>(); private botAt = new Map<number, number>();
+  /** Nobody reached the goal in the last race. */ private stuck = false;
   private dirty = false; private out: SimEvent[] = []; private catchUp = new Set<number>();
   /** Milliseconds of thinking for all bots together in one server step. */
   botBudget = 5;
@@ -167,7 +168,7 @@ export class Room {
   private enter(p: Phase, seconds: number) { this.s.phase = p; this.s.ends = seconds ? this.now + seconds * 1000 : 0; this.dirty = true; this.botAt.clear(); }
   private begin() {
     const s = this.s;
-    s.round = 0; s.placed = []; s.winner = 0; s.votes = {}; s.awards = []; this.nextPart = 1;
+    s.round = 0; s.placed = []; s.winner = 0; s.votes = {}; s.awards = []; this.nextPart = 1; this.stuck = false;
     for (const q of s.seats) { q.score = 0; q.waiting = false; }
     if (s.settings.level === 'vote') this.enter('vote', PHASE_TIME.vote); else { s.level = s.settings.level; this.toDraft(); }
   }
@@ -176,9 +177,10 @@ export class Room {
     const s = this.s;
     s.round++; s.awards = []; s.removed = []; s.hands = {};
     for (const q of s.seats) q.waiting = false;
-    const n = s.seats.length, size = Math.max(4, n + 2), pool: PartId[] = [];
+    // Bombs only turn up when there is something to blow up, and surely after a race that nobody finished.
+    const n = s.seats.length, size = Math.max(4, n + 2), pool: PartId[] = [], bombs = s.round > 1 && s.placed.length > 2;
     const draw = (ok: (id: PartId) => boolean) => {
-      const ids = PART_IDS.filter((id) => ok(id) && pool.filter((q) => q === id).length < (n > 3 ? 2 : 1) && !(id === 'coin' && s.placed.filter((q) => q.type === 'coin').length > 2));
+      const ids = PART_IDS.filter((id) => ok(id) && (bombs || !isBomb(id)) && pool.filter((q) => q === id).length < (n > 3 ? 2 : 1) && !(id === 'coin' && s.placed.filter((q) => q.type === 'coin').length > 2));
       let k = this.rng.next() * ids.reduce((a, id) => a + PARTS[id].weight, 0);
       for (const id of ids) if ((k -= PARTS[id].weight) <= 0) return id;
       return ids[0] ?? 'plank';
@@ -186,6 +188,7 @@ export class Room {
     // Early rounds need places to stand on; later rounds are about trouble.
     const share = s.round === 1 ? 0.7 : s.round === 2 ? 0.5 : 0.3;
     for (let i = 0; i < size; i++) pool.push(i < Math.round(size * share) ? draw((id) => PARTS[id].group === 'platform') : draw((id) => PARTS[id].group !== 'platform' || s.round > 2));
+    if (bombs && this.stuck && !pool.some(isBomb)) pool[size - 1] = this.rng.next() < 0.4 ? 'bigbomb' : 'bomb';
     s.draft = this.rng.shuffle(pool).map((type) => ({ type, by: 0 }));
     // Whoever is behind picks first.
     const ranks = [...new Set(s.seats.map((q) => q.score))].sort((a, b) => a - b);
@@ -205,9 +208,17 @@ export class Room {
     if (s.phase !== 'build' || !h || h.left < 1 || ![gx, gy, o].every(Number.isInteger)) return false;
     const p: Placed = { id: this.nextPart, type: h.type, gx, gy, o: ((o % 4) + 4) % PARTS[h.type].orients.length, owner: id };
     if (!canPlace(levelById(s.level), s.placed, p)) return false;
-    this.nextPart++; h.left--;
-    if (p.type === 'dish') { const mate = s.placed.find((q) => q.type === 'dish' && q.owner === id && !q.link); if (mate) { mate.link = p.id; p.link = mate.id; } }
-    s.placed.push(p); this.dirty = true;
+    h.left--;
+    if (isBomb(p.type)) {
+      const gone = new Set(blasted(s.placed, p).map((q) => q.id)), c = center(p);
+      s.placed = s.placed.filter((q) => !gone.has(q.id));
+      this.all({ t: 'boom', id, type: p.type, x: c.x, y: c.y, gone: [...gone] });
+    } else {
+      this.nextPart++;
+      if (p.type === 'dish') { const mate = s.placed.find((q) => q.type === 'dish' && q.owner === id && !q.link); if (mate) { mate.link = p.id; p.link = mate.id; } }
+      s.placed.push(p);
+    }
+    this.dirty = true;
     this.hurry(this.active.every((q) => !s.hands[q.id]?.left || (!q.online && !q.bot)), 700);
     return true;
   }
@@ -218,7 +229,7 @@ export class Room {
     for (const p of s.placed.filter((q) => q.type === 'mystery')) {
       const rest = s.placed.filter((q) => q !== p), opts: Placed[] = [];
       for (const type of PART_IDS) {
-        if (type === 'mystery' || type === 'dish') continue;
+        if (type === 'mystery' || type === 'dish' || isBomb(type)) continue;
         PARTS[type].orients.forEach((_, o) => { for (let dx = 0; dx > -2; dx--) { const q = { ...p, type, o, gx: p.gx + dx }, c = cellsOf(q); if (c.x1 > p.gx && canPlace(level, rest, q)) opts.push(q); } });
       }
       const type = this.rng.pick(opts)?.type;
@@ -272,6 +283,7 @@ export class Room {
   }
   private toScore() {
     const s = this.s, w = this.world!, q = [...this.racers.values()], home = q.filter((r) => r.r.st === ST.DONE), a: Award[] = [];
+    this.stuck = !home.length;
     if (!home.length) {
       // Nobody made it: the one who came closest gets a pat on the back.
       const best = q.reduce<Racer | null>((b, r) => (!b || r.near < b.near ? r : b), null);
@@ -289,7 +301,7 @@ export class Room {
     for (const x of a) this.seat(x.pid)!.score += x.bolts;
     s.awards = a;
     const banked = new Set([...w.coins].filter(([, id]) => this.racers.get(id)?.r.st === ST.DONE).map(([c]) => c));
-    s.removed = s.placed.filter((p) => banked.has(p.id) || (w.byId.get(p.id)?.gone ?? 0) < Infinity).map((p) => p.id);
+    s.removed = s.placed.filter((p) => banked.has(p.id) || !w.byId.has(p.id) || w.broken(p.id)).map((p) => p.id);
     this.enter('score', PHASE_TIME.score + (a.length ? 1 : 0));
   }
   private afterScore() {

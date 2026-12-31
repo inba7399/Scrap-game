@@ -1,0 +1,33 @@
+# Jaw trap on the floor of the cell (z = -0.5). The jaws lie open and turn up about the middle line.
+def el(a,b,n) = [(a*cos(2*pi*i/n),b*sin(2*pi*i/n)) for i in range(n)]
+pl = stm(extrude2d(el(0.47,0.50,16),-0.5,-0.455))
+pr = rusB(extrude2d(el(0.30,0.32,12),-0.46,-0.44))
+cr = stm([cb(-0.045,0.045,-0.56,0.56,-0.46,-0.425)])
+# hinge posts at the front and the back of the middle line
+hp = std([cb(-0.09,0.09,-0.50,-0.40,-0.46,-0.36), cb(-0.09,0.09,0.40,0.50,-0.46,-0.36)])
+hb = brass([cyl(0.045,0.16,segs=6,axis="y",at=(0,-0.46,-0.405)), cyl(0.045,0.14,segs=6,axis="y",at=(0,0.45,-0.405))])
+# bent leaf springs at both sides
+_ls = [(0.10,0,-0.44),(0.36,0,-0.44),(0.485,0,-0.41),(0.495,0,-0.36),(0.40,0,-0.325),(0.17,0,-0.355)]
+ls = teal([sweep(rect2d(0.035,0.15),_ls,up=(0,1,0)) | move(0,y,0) for y in [-0.50,0.46]] + [sweep(rect2d(0.035,0.15),_ls,up=(0,1,0)) | rot(0,0,180) | move(0,y,0) for y in [-0.50,0.46]])
+tp = red(cyl(0.135,0.035,segs=12,at=(0,0,-0.395)))
+tb = yel(cyl(0.07,0.02,segs=10,at=(0,0,-0.372)))
+ts = std(cyl(0.05,0.07,segs=8,at=(0,0,-0.43)))
+bo = stl([boltt(x,y,-0.45,0.035,0.04) for (x,y) in [(-0.30,-0.27),(0.30,-0.27),(-0.30,0.27),(0.30,0.27)]])
+rs = rusA([extrude2d(blob(-0.33,0.05,0.10,4),-0.46,-0.449), extrude2d(blob(0.26,-0.10,0.11,7),-0.46,-0.436)])
+# jaw lying open to -x: hinge line is the y axis of the node
+_n = 8
+def ja(i,n,a,b) = (-a*sin(pi*i/n),-b*cos(pi*i/n),0.0)
+def jaw(m) = m
+_arc = [(0,-0.36,0)] + [ja(i,_n,0.42,0.36) for i in range(1,_n)] + [(0,0.36,0)]
+_bar = sweep(rect2d(0.055,0.075),_arc,up=(0,0,1))
+_ear = [cyl(0.055,0.07,segs=8,axis="y",at=(0,y,0)) for y in [-0.36,0.36]]
+def tth(i) = cone(0.048,0.0,0.155,segs=4,at=(0,0,0.0775)) | rot(0,16,0) | rot(0,0,(90-180*(i+0.5)/_n)*-1) | move(ja(i+0.5,_n,0.405,0.35)[0],ja(i+0.5,_n,0.405,0.35)[1],0.02)
+_te = [tth(i) for i in range(_n)]
+def jl(m) = (m | rot(0,38*P,0) | move(0,0,-0.405*P) | group("m_jawl"))
+def jr(m) = (m | rot(0,0,180) | rot(0,-38*P,0) | move(0,0,-0.405*P) | group("m_jawr"))
+a_b = jl(rusA(_bar))
+a_e = jl(std(union(_ear)))
+a_t = jl(stl(_te))
+c_b = jr(rusA(_bar))
+c_e = jr(std(union(_ear)))
+c_t = jr(stl(_te))

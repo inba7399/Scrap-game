@@ -1,9 +1,9 @@
 /** Ties everything together: the room, our racers, the picture, the sound and the screens. */
 import { batch } from '@preact/signals';
 import { PHASE_TIME, PLAYER_COLORS } from '../../shared/const.ts';
-import { PARTS, type PartId } from '../../shared/catalog.ts';
+import { isBomb, PARTS, type PartId } from '../../shared/catalog.ts';
 import { CHARACTERS } from '../../shared/characters.ts';
-import { canPlace, footprint } from '../../shared/geom.ts';
+import { blasted, canPlace, center, footprint } from '../../shared/geom.ts';
 import { LEVELS, levelById } from '../../shared/levels.ts';
 import type { ClientMsg, InputFrame, RoomState, ServerMsg } from '../../shared/protocol.ts';
 import { ST, type SimEvent } from '../../shared/sim.ts';
@@ -82,6 +82,7 @@ export class Game {
     if (m.t === 'error') { this.reset(); st.toast(m.msg); sfx('no'); }
     if (m.t === 'no') { st.toast(m.why); sfx('no'); }
     if (m.t === 'cursor') { const h = st.room.value?.hands[m.id]; if (h) { const g = { pid: m.id, type: h.type, gx: m.gx, gy: m.gy, o: m.o, ok: true, mine: false }; this.others.set(m.id, g); } }
+    if (m.t === 'boom') { this.view.boom(m.type, m.x, m.y); sfx('boom', m.type === 'bigbomb' ? 1 : 0.7); this.others.delete(m.id); if (st.mine.value.length) { const src = st.sources.value[st.mine.value[0]!]; if (src) input.rumble(src, m.type === 'bigbomb' ? 0.8 : 0.4, 180); } }
     if (m.t === 'emote') { this.view.emote(m.id, m.n); sfx('emote'); }
   }
   private state(s: RoomState, old: RoomState | null) {
@@ -107,7 +108,7 @@ export class Game {
   private event(e: SimEvent, own: boolean) {
     this.view.event(e, own);
     const src = 'pid' in e ? st.sources.value[e.pid] : undefined;
-    if (e.k !== 'trig') sfx(e.k, own ? 1 : 0.45); else { const t = this.session?.world?.byId.get(e.part)?.type; if (t) sfx(t === 'tnt' ? 'fuse' : 'punch', own ? 1 : 0.6); }
+    if (e.k !== 'trig') sfx(e.k, own ? 1 : 0.45); else { const t = this.session?.world?.byId.get(e.part)?.type; if (t) sfx(t === 'tnt' ? 'fuse' : t === 'snap' ? 'snap' : t === 'grate' ? 'creak' : 'punch', own ? 1 : 0.6); }
     if (src && e.k === 'die') input.rumble(src, 1, 260); else if (src && (e.k === 'spring' || e.k === 'plate' || e.k === 'piston')) input.rumble(src, 0.5, 110); else if (src && e.k === 'land') input.rumble(src, 0.2, 40);
     if (e.k === 'die' || e.k === 'done') this.news(e);
   }
@@ -126,7 +127,10 @@ export class Game {
     const l = levelById(st.room.value!.level), f = footprint(type, 0);
     this.build.set(id, { type, gx: 0, gy: 0, o: 0, ok: false, sentAt: 0 });
     // Start at the free spot closest to the middle of the way.
-    const x0 = Math.round((l.start.x + l.start.w + l.goal.x) / 2 - f.w / 2) + st.mine.value.indexOf(id) * 3, y0 = Math.round((l.start.y + l.goal.y) / 2 + 1); let at = [x0, y0], near = Infinity;
+    let x0 = Math.round((l.start.x + l.start.w + l.goal.x) / 2 - f.w / 2) + st.mine.value.indexOf(id) * 3, y0 = Math.round((l.start.y + l.goal.y) / 2 + 1);
+    // A bomb starts on the part closest to the middle, there is no other place it could be meant for.
+    if (isBomb(type)) { let best = Infinity; const mx = x0, my = y0; for (const q of st.room.value!.placed) { const c = center(q), d = Math.hypot(c.x - mx, c.y - my); if (d < best) { best = d; x0 = Math.floor(c.x - f.w / 2 + 0.01); y0 = Math.floor(c.y - f.h / 2 + 0.01); } } this.move(id, x0, y0, 0); return; }
+    let at = [x0, y0], near = Infinity;
     for (let y = Math.max(0, y0 - 8); y <= Math.min(l.h - f.h, y0 + 8); y++) for (let x = Math.max(0, x0 - 8); x <= Math.min(l.w - f.w, x0 + 8); x++) { const d = Math.hypot(x - x0, y - y0); if (d < near && canPlace(l, st.room.value!.placed, { type, gx: x, gy: y, o: 0 })) { near = d; at = [x, y]; } }
     this.move(id, at[0]!, at[1]!, 0);
   }
@@ -216,7 +220,9 @@ export class Game {
   private cursors(t: number) {
     const s = st.room.value!, level = levelById(s.level), out: Record<number, { ok: boolean }> = {}; let diff = false;
     for (const [id, c] of this.build) {
-      c.ok = canPlace(level, s.placed, c); out[id] = { ok: c.ok }; if (st.ghosts.value[id]?.ok !== c.ok) diff = true;
+      // A bomb needs a part under it, or it would be wasted.
+      c.ok = canPlace(level, s.placed, c) && (!isBomb(c.type) || !s.placed.length || blasted(s.placed, c).length > 0);
+      out[id] = { ok: c.ok }; if (st.ghosts.value[id]?.ok !== c.ok) diff = true;
       if (c.sentAt && t - c.sentAt > 90) { c.sentAt = 0; this.send({ t: 'cursor', id, gx: c.gx, gy: c.gy, o: c.o }); }
     }
     if (diff || Object.keys(out).length !== Object.keys(st.ghosts.value).length) st.ghosts.value = out;

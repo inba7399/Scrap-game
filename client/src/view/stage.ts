@@ -26,7 +26,7 @@ export class Stage {
     for (const [z, n, up] of [[17, 7, 0], [27, 8, 2], [40, 9, 5]] as const) for (let i = 0; i < Math.round((n * T.far * span) / 80); i++) { const s = 0.9 + rng.next() * 0.7; put(rng.pick(far), at(level.w / 2 + span * ((i + rng.next() * 0.7) / Math.round(n * T.far * span / 80) - 0.5), g - 1 + up * rng.next(), -z - rng.next() * 5, rng.next() < 0.5 ? 0 : Math.PI, [s, s * (0.9 + rng.next() * 0.5) * Math.max(1, level.h / 26), s]), back); }
     this.add(front, near, true); this.add(back, near, false);
     const pal = new THREE.Mesh(new THREE.PlaneGeometry(300, 120), sky({ value: T.p })); pal.position.set(level.w / 2, level.h / 2 + 12, -78); this.root.add(pal); this.trash.push(pal.geometry, pal.material);
-    const pool = new THREE.Mesh(new THREE.PlaneGeometry(260, 90).rotateX(-Math.PI / 2), liquid(T.p.liquid, T.p.liquid2, level.liquid === 'slag' ? 1 : 0)); pool.position.set(level.w / 2, g + (level.liquid === 'track' ? -0.35 : 0.1), -36); this.root.add(pool); this.trash.push(pool.geometry, pool.material);
+    const pool = new THREE.Mesh(new THREE.PlaneGeometry(280, 140).rotateX(-Math.PI / 2), liquid(T.p.liquid, T.p.liquid2, level.liquid === 'slag' ? 1 : 0)); pool.position.set(level.w / 2, g + (level.liquid === 'track' ? -0.35 : 0.1), -36); this.root.add(pool); this.trash.push(pool.geometry, pool.material);
     this.root.updateMatrixWorld(true);
   }
   private add(list: Piece[], mat: THREE.Material, shadow: boolean) {
@@ -37,7 +37,8 @@ export class Stage {
   }
   private skin(s: Solid, put: (id: string, m: THREE.Matrix4) => boolean, rng: Rng) {
     const g = this.theme.ground, row = (l: string, m: string[], r: string, y: number) => { for (let i = 0; i < s.w; i++) put(i === 0 ? l : i === s.w - 1 ? r : rng.pick(m), at(s.x + i, y)); };
-    const legs = (y: number) => { for (let b = y; b > g - 3; b -= 4) { if (s.w >= 4) { const n = Math.max(1, Math.floor(s.w / 5)); for (let i = 0; i < n; i++) put('legs_4', at(s.x + (s.w * (i + 0.5)) / n - 2, b, -2.2)); } else put('leg_1', at(s.x + s.w / 2 - 0.5, b, -2)); } };
+    // In a course that goes up, legs from every floor to the ground would be a forest: up there the floors hang.
+    const legs = (y: number) => { if (this.level.h > this.level.w && y > 10) return; for (let b = y; b > g - 3; b -= 4) { if (s.w >= 4) { const n = Math.max(1, Math.floor(s.w / 5)); for (let i = 0; i < n; i++) put('legs_4', at(s.x + (s.w * (i + 0.5)) / n - 2, b, -2.2)); } else put('leg_1', at(s.x + s.w / 2 - 0.5, b, -2)); } };
     switch (s.skin) {
       case 'deck': row('deck_l', ['deck_a', 'deck_b'], 'deck_r', s.y); legs(s.y); break;
       case 'beam': row('beam_l', ['beam_m'], 'beam_r', s.y); break;

@@ -1,0 +1,39 @@
+# Trap door, 3 x 1. Hinge blocks at the ends; the flaps (m_left, m_right) turn about (-1.4, 0.5) and (1.4, 0.5).
+def half(m) = m
+hb = teal([cb(-1.493,-1.308,-0.58,0.58,-0.42,0.24), cb(1.308,1.493,-0.58,0.58,-0.42,0.24)])
+ht = stm([cb(-1.5,-1.415,-0.60,0.60,0.22,0.497), cb(1.415,1.5,-0.60,0.60,0.22,0.497), cb(-1.5,-1.28,-0.60,0.60,-0.5,-0.40), cb(1.28,1.5,-0.60,0.60,-0.5,-0.40), cb(-1.5,-1.30,-0.625,-0.56,0.20,0.485), cb(1.30,1.5,-0.625,-0.56,0.20,0.485), cb(-1.5,-1.30,0.56,0.62,0.20,0.485), cb(1.30,1.5,0.56,0.62,0.20,0.485)])
+hp = brass([cyl(0.075,0.07,segs=8,axis="y",at=(x,-0.655,0.39)) for x in [-1.40,1.40]])
+hz = yel([cb(-1.49,-1.305,-0.598,-0.57,-0.38,-0.20), cb(1.305,1.49,-0.598,-0.57,-0.38,-0.20)])
+hk = blk([fp([(x-0.004,-0.38),(x+0.189,-0.28),(x+0.189,-0.20),(x-0.004,-0.30)],-0.612,-0.58) for x in [-1.49,1.305]])
+ls = std([cyl(0.10,0.07,segs=10,axis="y",at=(x,-0.61,0.04)) for x in [-1.40,1.40]])
+rs = rusA([fp([(-1.49,0.19),(-1.33,0.19),(-1.38,0.13),(-1.44,0.14),(-1.49,0.02)],-0.592,-0.56), fp([(1.49,-0.19),(1.49,0.0),(1.44,-0.08),(1.36,-0.10),(1.32,-0.19)],-0.592,-0.56)])
+wi = red([rope([(-1.40,-0.60,-0.05),(-1.33,-0.64,-0.13),(-1.37,-0.63,-0.24),(-1.42,-0.61,-0.40)],0.025,5)])
+bo = stl([boltf(x,-0.61,-0.45,0.03,0.05) for x in [-1.40,1.40]] + [boltt(x,y,0.497,0.035,0.022) for x in [-1.458,1.458] for y in [-0.4,0.4]])
+# one flap, hinge at the origin, reaching to +x
+_pl = [cb(0.0,1.395,-0.55,0.55,-0.10,0.0)]
+_rim = [cb(0.02,1.388,-0.57,-0.47,-0.22,-0.008), cb(0.02,1.388,0.47,0.56,-0.22,-0.008), cb(1.31,1.392,-0.48,0.48,-0.21,-0.05), cb(0.40,0.48,-0.48,0.48,-0.20,-0.05), cb(0.86,0.94,-0.48,0.48,-0.20,-0.05)]
+_yel = [cb(0.06,1.385,-0.595,-0.56,-0.205,-0.02)]
+_blk = [slant(0.09+0.25*i,-0.205,-0.02,0.115,0.12,-0.612,-0.58) for i in range(5)]
+_tr = [box(0.14,0.035,0.022,at=(0.16+0.24*i+(0.10 if j%2==0 else 0),-0.36+0.24*j,0.0),rot=(0,0,(35 if j%2==0 else -35))) for i in range(5) for j in range(4)]
+_rb = [cyl(0.075,1.0,segs=8,axis="y",at=(0.0,0,-0.11))]
+_ru = [extrude2d(blob(1.05,0.05,0.2,5),-0.03,0.007)]
+_hr = [cb(1.22,1.33,-0.625,-0.56,-0.165,-0.055)]
+ox = -1.4*P
+oz = 0.5*P
+l_p = deck(_pl) | move(ox,0,oz) | group("m_left")
+l_r = stm(_rim) | move(ox,0,oz) | group("m_left")
+l_y = yel(_yel) | move(ox,0,oz) | group("m_left")
+l_k = blk(_blk) | move(ox,0,oz) | group("m_left")
+l_t = stm(_tr) | move(ox,0,oz) | group("m_left")
+l_b = std(_rb) | move(ox,0,oz) | group("m_left")
+l_u = rusA(_ru) | move(ox,0,oz) | group("m_left")
+l_h = brass(_hr) | move(ox,0,oz) | group("m_left")
+r_p = deck([m | scale(-1,1,1) for m in _pl]) | move(-ox,0,oz) | group("m_right")
+r_r = stm([m | scale(-1,1,1) for m in _rim]) | move(-ox,0,oz) | group("m_right")
+r_y = yel([m | scale(-1,1,1) for m in _yel]) | move(-ox,0,oz) | group("m_right")
+r_k = blk([m | scale(-1,1,1) for m in _blk]) | move(-ox,0,oz) | group("m_right")
+r_t = stm([m | scale(-1,1,1) for m in _tr]) | move(-ox,0,oz) | group("m_right")
+r_b = std([m | scale(-1,1,1) for m in _rb]) | move(-ox,0,oz) | group("m_right")
+r_u = rusA([m | scale(-1,1,1) for m in _ru]) | move(-ox,0,oz) | group("m_right")
+r_h = brass([m | scale(-1,1,1) for m in _hr]) | move(-ox,0,oz) | group("m_right")
+g_l = gwarm(sphere(0.075,segs=8,rings=6)) | move(-1.40*P,-0.655*P,0.04*P) | group("m_lamp")

@@ -101,12 +101,19 @@ export function useFocus(ref: RefObject<HTMLElement | null>, key: unknown = 0) {
 /* ---------- things of the browser ---------- */
 type Lock = ScreenOrientation & { lock?: (o: string) => Promise<void> };
 export const canFull = () => !!document.documentElement.requestFullscreen && document.fullscreenEnabled !== false;
-export const isFull = () => !!document.fullscreenElement || matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches;
+export const isFull = () => !!document.fullscreenElement || !!(navigator as { standalone?: boolean }).standalone || matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches;
 export async function goFull(on = !document.fullscreenElement) {
   try { if (on) { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); await (screen.orientation as Lock).lock?.('landscape'); } else await document.exitFullscreen(); } catch { /* not every browser can do it */ }
 }
 export function useFull(): boolean { const [f, set] = useState(isFull()); useEffect(() => { const h = () => set(isFull()); document.addEventListener('fullscreenchange', h); return () => document.removeEventListener('fullscreenchange', h); }, []); return f; }
 export const phoneLike = () => matchMedia('(pointer: coarse)').matches;
+/** An iPhone only lets videos fill the screen. A page can do it when it is started from the home screen, so there we show how. */
+export const homeOnly = () => /iPhone|iPod/.test(navigator.userAgent) && !canFull();
+/** Fills the screen of a phone or tablet. Gone as soon as the screen is full. */
+export function FullBtn({ bare, race }: { bare?: boolean; race?: boolean }) {
+  const full = useFull(); if (full || !phoneLike() || !(canFull() || (homeOnly() && !race))) return null;
+  return <Btn icon="full" label="Full screen" bare={bare} cls="fullbtn" onClick={() => { if (canFull()) void goFull(true); else openPanel('full'); }} />;
+}
 
 export async function shareRoom() {
   const code = room.value?.code; if (!code) return;
@@ -120,7 +127,7 @@ export async function shareRoom() {
 
 /** Where "Back" in settings and help leads to. */
 let from: 'none' | 'pause' = 'none';
-export const openPanel = (p: 'settings' | 'help' | 'pause') => { from = panel.value === 'pause' ? 'pause' : 'none'; panel.value = p; };
+export const openPanel = (p: 'settings' | 'help' | 'pause' | 'full') => { from = panel.value === 'pause' ? 'pause' : 'none'; panel.value = p; };
 export const closePanel = () => { panel.value = panel.value === 'pause' ? 'none' : from; from = 'none'; };
 
 const A = ['Rusty', 'Greasy', 'Bent', 'Loose', 'Turbo', 'Squeaky', 'Dusty', 'Lucky', 'Wild', 'Iron', 'Smoky', 'Crooked'], B = ['Nut', 'Bolt', 'Cog', 'Pipe', 'Axle', 'Spring', 'Wrench', 'Piston', 'Rivet', 'Gasket', 'Hubcap', 'Lever'];

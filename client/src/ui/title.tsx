@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { sfx } from '../audio.ts';
 import { line, loading, setSettings, settings } from '../store.ts';
-import { Btn, canFull, cx, game, goFull, openPanel, phoneLike, randomName, useFocus, useFull } from './bits.tsx';
+import { Btn, FullBtn, cx, game, openPanel, randomName, useFocus } from './bits.tsx';
 import { Logo } from './icons.tsx';
 import { Stencil } from './stencil.tsx';
 
@@ -59,7 +59,7 @@ function InvitePlate({ code, back }: { code: string; back: () => void }) {
       <p class="note">You are invited to room</p>
       <div class="slots full">{[...code].map((c, i) => <span key={i} class="slot"><Stencil text={c} /></span>)}</div>
       <NameField first onEnter={go} />
-      <div class="acts"><Btn icon="back" label="Not now" back onClick={back} /><Btn kind="go" icon="flag" label="Join the room" onClick={go} /></div>
+      <div class="acts"><Btn icon="back" label="Not now" back onClick={back} /><FullBtn bare /><Btn kind="go" icon="flag" label="Join the room" onClick={go} /></div>
     </div>
   );
 }
@@ -71,7 +71,7 @@ export function LoadGauge() {
 }
 
 export function TitleScreen() {
-  const [mode, set] = useState<'main' | 'join' | 'invite'>('main'), [code, setCode] = useState(''), ref = useRef<HTMLDivElement>(null), full = useFull();
+  const [mode, set] = useState<'main' | 'join' | 'invite'>('main'), [code, setCode] = useState(''), ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const look = () => { const c = hashCode(); if (!c) return; if (settings.value.name.trim()) game.join(c); else { setCode(c); set('invite'); } };
     look(); addEventListener('hashchange', look); return () => removeEventListener('hashchange', look);
@@ -95,7 +95,7 @@ export function TitleScreen() {
         <div class="small">
           <Btn icon="help" label="How to play" cls={settings.value.seenHelp ? '' : 'new'} onClick={() => openPanel('help')} />
           <Btn icon="gear" label="Settings" onClick={() => openPanel('settings')} />
-          {phoneLike() && canFull() && !full ? <Btn icon="full" label="Full screen" onClick={() => void goFull(true)} /> : null}
+          <FullBtn />
         </div>
       </div>
     </div>

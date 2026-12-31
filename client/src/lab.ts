@@ -1,6 +1,6 @@
-/** A test bench for models: /lab.html?set=0, ?set=1 (parts) or ?set=people. Not part of the game. */
+/** A test bench for models: /lab.html?set=0, ?set=1, ?set=2 (parts), ?set=new or ?set=people. Not part of the game. */
 import * as THREE from 'three';
-import { PART_IDS } from '../../shared/catalog.ts';
+import { PART_IDS, type PartId } from '../../shared/catalog.ts';
 import { CHARACTERS } from '../../shared/characters.ts';
 import { LEVELS } from '../../shared/levels.ts';
 import { World } from '../../shared/sim.ts';
@@ -27,7 +27,7 @@ if (q === 'level') {
   let row = 0; for (const [i, ch] of CHARACTERS.entries()) { const rig = rigs.get(ch.id); if (!rig) continue; poses.forEach((v, k) => { const r = new Racer(rig); scene.add(r.mesh); people.push({ r, v, x: 1.2 + k * 1.75 + (i % 2) * 0, y: 1 + row * 1.75 }); }); row++; }
   cam.position.set(7.4, 6.6, 26); cam.lookAt(7.4, 5.4, 0);
 } else {
-  const ids = PART_IDS.filter((_, i) => (q === '0' ? i < 12 : i >= 12)); world = new World(flat, ids.map((type, i) => ({ id: i + 1, type, gx: 1 + (i % 4) * 6, gy: 11 - Math.floor(i / 4) * 4, o: 0, owner: 1 })), true);
+  const NEW: PartId[] = ['cube', 'stairs', 'grate', 'hatch', 'grease', 'snap', 'press', 'tesla', 'flail', 'bumper', 'bomb', 'bigbomb'], ids = q === 'new' ? NEW : PART_IDS.slice(Number(q) * 12, Number(q) * 12 + 12); world = new World(flat, ids.map((type, i) => ({ id: i + 1, type, gx: 1 + (i % 4) * 6, gy: 11 - Math.floor(i / 4) * 4, o: 0, owner: 1 })), true);
   cam.position.set(12, 10.5, 34); cam.lookAt(12, 7.6, 0); layer.sync(world.live, 'x');
 }
 cam.updateMatrixWorld(); const t0 = performance.now(); let old = t0;

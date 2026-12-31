@@ -4,14 +4,14 @@ import type { PartId } from '../../../shared/catalog.ts';
 import { ST } from '../../../shared/sim.ts';
 import { brandOf, pads, setListen, type Action } from '../input/input.ts';
 import { device, line, mine, offline, panel, pictures, progress, room, setSettings, settings, type Quality } from '../store.ts';
-import { Btn, Choice, Slider, Toggle, canFull, closePanel, cx, game, goFull, isFull, openPanel, phoneLike, shareRoom, useFocus, useFull } from './bits.tsx';
+import { Btn, Choice, FullBtn, Slider, Toggle, canFull, closePanel, cx, game, goFull, openPanel, phoneLike, shareRoom, useFocus, useFull } from './bits.tsx';
 import { Act, Icon, PadGlyph, buttonOf, padCount, padNow, type IconName } from './icons.tsx';
 import { Stencil } from './stencil.tsx';
 
 const Head = ({ text }: { text: string }) => <header class="phead"><h2 class="head"><Stencil text={text} /></h2><Btn icon="back" label="Back" back onClick={closePanel} /></header>;
 
 function Pause() {
-  const ref = useRef<HTMLDivElement>(null), s = room.value, full = useFull(); useFocus(ref);
+  const ref = useRef<HTMLDivElement>(null), s = room.value; useFocus(ref);
   const running = s?.phase === 'run' ? mine.value.filter((id) => (progress.value[id]?.st ?? ST.RUN) === ST.RUN) : [];
   return (
     <div class="plate steel panel pause" ref={ref} data-scope data-ui role="dialog" aria-label="Menu">
@@ -22,14 +22,14 @@ function Pause() {
         {running.map((id) => <Btn key={id} icon="white" label={running.length > 1 ? `Give up: ${s!.seats.find((q) => q.id === id)?.name}` : 'Give up this race'} onClick={() => { game.giveUp(id); closePanel(); }} />)}
         <div class="two"><Btn icon="gear" label="Settings" onClick={() => openPanel('settings')} /><Btn icon="help" label="How to play" onClick={() => openPanel('help')} /></div>
         {s && !offline.value ? <Btn icon={phoneLike() ? 'share' : 'copy'} label="Invite friends" onClick={() => void shareRoom()} /> : null}
-        {phoneLike() && canFull() && !full ? <Btn icon="full" label="Full screen" onClick={() => void goFull(true)} /> : null}
+        <FullBtn />
         <Btn kind="bad" icon="back" label="Leave the match" onClick={() => game.leave()} />
       </div>
     </div>
   );
 }
 
-const ACTIONS: { a: Action; t: string }[] = [{ a: 'jump', t: 'Jump, choose' }, { a: 'gadget', t: 'Gadget' }, { a: 'turn', t: 'Turn a part' }, { a: 'back', t: 'Back' }, { a: 'menu', t: 'Menu' }, { a: 'emote', t: 'Emote' }];
+const ACTIONS: { a: Action; t: string }[] = [{ a: 'jump', t: 'Jump, choose' }, { a: 'sprint', t: 'Sprint' }, { a: 'gadget', t: 'Gadget' }, { a: 'turn', t: 'Turn a part' }, { a: 'back', t: 'Back' }, { a: 'menu', t: 'Menu' }, { a: 'emote', t: 'Emote' }];
 function PadTab() {
   void padCount.value; const all = pads(), pad = all.find((p) => p.index === padNow.value) ?? all[0], [wait, set] = useState<Action | null>(null);
   useEffect(() => () => setListen(null), []);
@@ -59,12 +59,28 @@ function PadTab() {
   );
 }
 
+/** iPhone only: the way to a full screen there. */
+function FullPanel() {
+  const ref = useRef<HTMLDivElement>(null), s = room.value; useFocus(ref);
+  return (
+    <div class="plate steel panel fullhow" ref={ref} data-scope data-ui role="dialog" aria-label="Full screen">
+      <Head text="Full screen" />
+      <p class="note">An iPhone shows a game on the full screen when you start it from the home screen.</p>
+      <ol>
+        <li><Icon n="share" /><span>In Safari, tap <b>Share</b>. If you cannot see it, tap the three dots first.</span></li>
+        <li><Icon n="plus" /><span>Choose <b>Add to Home Screen</b>, then <b>Add</b>.</span></li>
+        <li><Icon n="flag" /><span>Start <b>Stampede</b> from your home screen{s && !offline.value ? <> and join room <b>{s.code}</b> again</> : null}.</span></li>
+      </ol>
+      <p class="note">Opened this from a chat app? Open the link in Safari first.</p>
+    </div>
+  );
+}
+
 const QUALITY: { v: Quality; t: string }[] = [{ v: 'auto', t: 'Automatic' }, { v: 'low', t: 'Low' }, { v: 'medium', t: 'Medium' }, { v: 'high', t: 'High' }];
 type Tab = 'sound' | 'picture' | 'touch' | 'pad';
 const TABS: { v: Tab; t: string; icon: IconName }[] = [{ v: 'sound', t: 'Sound', icon: 'sound' }, { v: 'picture', t: 'Picture', icon: 'screen' }, { v: 'touch', t: 'Touch', icon: 'hand' }, { v: 'pad', t: 'Controller', icon: 'pad' }];
 function SettingsPanel() {
   const ref = useRef<HTMLDivElement>(null), q = settings.value, full = useFull(), [tab, set] = useState<Tab>(device.value === 'pad' ? 'pad' : 'sound'); useFocus(ref);
-  const apple = /iPhone|iPod/.test(navigator.userAgent) && !isFull();
   return (
     <div class="plate steel panel settings" ref={ref} data-scope data-ui role="dialog" aria-label="Settings">
       <Head text="Settings" />
@@ -77,9 +93,10 @@ function SettingsPanel() {
             <Toggle label="Vibration" value={q.rumble} set={(rumble) => setSettings({ rumble })} />
           </> : tab === 'picture' ? <>
             <Choice label="Quality" value={q.quality} options={QUALITY} set={(quality) => setSettings({ quality })} />
+            <Toggle label="Always sprint" value={q.autoSprint} set={(autoSprint) => setSettings({ autoSprint })} />
             <Toggle label="Screen shake" value={q.shake} set={(shake) => setSettings({ shake })} />
-            {canFull() ? <Toggle label="Full screen" value={full} set={(v) => void goFull(v)} /> : null}
-            <p class="note">{apple ? 'For full screen on an iPhone: tap Share, then Add to Home Screen, and start the game from there.' : 'If the race stutters, choose Low.'}</p>
+            {canFull() ? <Toggle label="Full screen" value={full} set={(v) => void goFull(v)} /> : <FullBtn />}
+            <p class="note">If the race stutters, choose Low.</p>
           </> : tab === 'touch' ? <>
             <Slider label="Button size" value={q.touchSize} min={0.7} max={1.7} show={(v) => `${Math.round(v * 100)}%`} set={(touchSize) => setSettings({ touchSize })} />
             <Toggle label="Left-handed" value={q.touchFlip} set={(touchFlip) => setSettings({ touchFlip })} />
@@ -93,8 +110,8 @@ function SettingsPanel() {
 
 const STEPS: { t: string; d: string; pics: PartId[] }[] = [
   { t: 'Pick', d: 'Every round each player takes one part. Whoever is behind picks first.', pics: ['plank', 'spring', 'saw'] },
-  { t: 'Place', d: 'Put it anywhere on the course. Help yourself, or trouble the others.', pics: ['ibeam', 'pendulum'] },
-  { t: 'Race', d: 'All run at once. Jump, slide down walls and push off them to reach the flag.', pics: ['terminal', 'coin'] },
+  { t: 'Place', d: 'Put it anywhere on the course. Help yourself, trouble the others, or blow a part up with a bomb.', pics: ['ibeam', 'pendulum', 'bomb'] },
+  { t: 'Race', d: 'All run at once. Sprint for long jumps, slide down walls and push off them to reach the flag.', pics: ['terminal', 'coin'] },
 ];
 const POINTS: { n: string; t: string }[] = [{ n: '+3', t: 'reach the goal' }, { n: '+1', t: 'be the first' }, { n: '+2', t: 'bring a gear coin' }, { n: '+1', t: 'your trap gets someone' }];
 function Help() {
@@ -107,8 +124,8 @@ function Help() {
       <div class="lower">
         <ul class="points">{POINTS.map((p) => <li key={p.t}><b>{p.n}</b>{p.t}</li>)}<li class="tip">If everyone makes it, the course was too easy: only 1 bolt each.</li></ul>
         <ul class="ctl">{touch
-          ? <><li><Icon n="hand" />Left thumb: run and climb</li><li><Icon n="jump" />Jump. Hold it to jump higher</li><li><Icon n="gear" />The small button uses your gadget</li></>
-          : <><li><Act a="move" />run and climb</li><li><Act a="jump" />jump, hold for higher</li><li><Act a="gadget" />use your gadget</li><li><Act a="turn" />turn a part</li><li><Act a="emote" />emote</li></>}</ul>
+          ? <><li><Icon n="hand" />Left thumb: run and climb. Push to the edge of the ring to sprint</li><li><Icon n="jump" />Jump. Hold it to jump higher</li><li><Icon n="gear" />The small button uses your gadget</li></>
+          : <><li><Act a="move" />run and climb</li><li><Act a="sprint" />hold to sprint</li><li><Act a="jump" />jump, hold for higher</li><li><Act a="gadget" />use your gadget</li><li><Act a="turn" />turn a part</li><li><Act a="emote" />emote</li></>}</ul>
       </div>
     </div>
   );
@@ -116,5 +133,5 @@ function Help() {
 
 export function Panels() {
   const p = panel.value; if (p === 'none' || (p === 'pause' && line.value === 'none' && !room.value)) return null;
-  return <div class="shade" data-ui onPointerDown={(e) => { if (e.target === e.currentTarget) closePanel(); }}>{p === 'pause' ? <Pause /> : p === 'settings' ? <SettingsPanel /> : <Help />}</div>;
+  return <div class="shade" data-ui onPointerDown={(e) => { if (e.target === e.currentTarget) closePanel(); }}>{p === 'pause' ? <Pause /> : p === 'settings' ? <SettingsPanel /> : p === 'full' ? <FullPanel /> : <Help />}</div>;
 }

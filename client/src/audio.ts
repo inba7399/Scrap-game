@@ -4,7 +4,7 @@
 import { effect } from '@preact/signals';
 import { settings } from './store.ts';
 
-export type Sfx = 'jump' | 'wall' | 'land' | 'flutter' | 'piston' | 'coil' | 'burner' | 'plate' | 'back' | 'grab' | 'spring' | 'terminal' | 'dish' | 'coin' | 'die' | 'done' | 'fuse' | 'boom' | 'punch' | 'shot' | 'place' | 'turn' | 'pick' | 'open' | 'no' | 'tick' | 'count' | 'go' | 'board' | 'win' | 'emote' | 'click';
+export type Sfx = 'jump' | 'wall' | 'land' | 'flutter' | 'piston' | 'coil' | 'burner' | 'plate' | 'back' | 'grab' | 'spring' | 'terminal' | 'dish' | 'coin' | 'die' | 'done' | 'fuse' | 'boom' | 'zap' | 'slam' | 'snap' | 'creak' | 'punch' | 'shot' | 'place' | 'turn' | 'pick' | 'open' | 'no' | 'tick' | 'count' | 'go' | 'board' | 'win' | 'emote' | 'click';
 export type Tune = 'menu' | 'build' | 'race' | 'off';
 
 /* ---------- building blocks: functions of the time in seconds ---------- */
@@ -80,6 +80,10 @@ export const SOUNDS: Record<Sfx, [dur: number, level: number, spread: number, ma
   done: [1.35, .5, 0, () => mix(hit(740, BELL), at(.11, hit(932, BELL)), at(.22, hit(1109, BELL)), at(.33, hit(1480, BELL)), amp(.3, clicks(1900, [0, .11, .22, .33], .9)))],
   fuse: [.84, .32, .05, () => { let g = 0; return hiss((t) => 2600 + 1800 * t, 'high', (t) => { if (Math.random() < .006) g = 1; g *= .9985; return (.35 + g) * (.5 + t * .6); }); }],
   boom: [1.25, .62, .08, () => soft(2.2, mix(hiss((t) => glide(t, 2600, 90, .16), 'low', (t) => env(t, .003, .26)), amp(1.1, thump(105, 27, .24, .12)), ...[.2, .3, .37, .5, .62, .78].map((t0, i) => at(t0, amp(.2 * .85 ** i, hit(420 + ((i * 531) % 900), TIN))))))],
+  zap: [.62, .4, .06, () => { const a = osc((t) => 118 + 16 * Math.sin(TAU * 31 * t), 'saw'), f = filt((t) => a(t) + noise() * .7, (t) => 1500 + 1900 * Math.abs(Math.sin(TAU * 23 * t)), 'band', .8); return mix((t) => f(t) * env(t, .004, .2) * (Math.sin(TAU * 47 * t) > -.4 ? 1 : .25), amp(.5, hiss(k(5200), 'high', (t) => dec(t, .05)))); }],
+  slam: [.6, .55, .06, () => soft(1.6, mix(thump(150, 38, .1, .05), amp(.6, hit(196, BAR)), at(.05, amp(.35, hit(330, TIN))), amp(.4, hiss((t) => glide(t, 1800, 300, .05), 'low', (t) => dec(t, .06)))))],
+  snap: [.4, .55, .05, () => mix(amp(.5, clicks(1500, [0, .03], .8)), at(.17, mix(hit(620, BAR), hit(1180, TIN), thump(210, 80, .04))))],
+  creak: [.6, .42, .06, () => { const a = osc((t) => 190 + 90 * Math.sin(TAU * 3.1 * t) + 40 * t, 'saw'), f = filt(a, (t) => 700 + 900 * Math.abs(Math.sin(TAU * 2.2 * t)), 'band', .7); return mix((t) => f(t) * env(t, .05, .22) * (Math.sin(TAU * 38 * t) > 0 ? 1 : .35), amp(.35, clicks(900, [.12, .27, .4], .8))); }],
   punch: [.32, .6, .07, () => mix(thump(240, 55, .06, .03), hiss((t) => glide(t, 2600, 500, .02), 'low', (t) => dec(t, .026)), amp(.35, boing(300, 210, .05, 70, 31, .09)))],
   shot: [.3, .42, .07, () => { const o = osc((t) => glide(t, 330, 170, .04), 'saw'); return mix((t) => o(t) * dec(t, .035) * .8, hiss((t) => glide(t, 4600, 900, .07), 'band', (t) => env(t, .012, .06), .5), amp(.4, hit(800, TIN))); }],
   place: [.45, .5, .04, () => mix(hit(262, BAR), thump(160, 70, .04), amp(.45, clicks(1450, [.09, .145, .2], .8)))],

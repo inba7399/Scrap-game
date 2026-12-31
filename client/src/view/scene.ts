@@ -1,9 +1,9 @@
 /** The picture: decides what is on stage in each phase, moves the camera, plays the effects. */
 import * as THREE from 'three';
-import { FX, PARTS, PART_IDS, type PartId } from '../../../shared/catalog.ts';
+import { FX, isBomb, PARTS, PART_IDS, type PartId } from '../../../shared/catalog.ts';
 import { PLAYER_COLORS } from '../../../shared/const.ts';
 import { CHARACTERS } from '../../../shared/characters.ts';
-import { footprint, turn } from '../../../shared/geom.ts';
+import { blasted, cellsOf, footprint, turn } from '../../../shared/geom.ts';
 import { LEVELS, levelById, type LevelDef } from '../../../shared/levels.ts';
 import type { RoomState } from '../../../shared/protocol.ts';
 import { ST, World, type Live, type SimEvent } from '../../../shared/sim.ts';
@@ -11,7 +11,7 @@ import { sfx } from '../audio.ts';
 import type { Session } from '../net/session.ts';
 import { loading, pictures, settings } from '../store.ts';
 import { EMOTES } from '../ui/emotes.ts';
-import { Bits, Bubbles, Halos, Tags, Words, footprintLines, gridPlane, overlay, reachLines } from './fx.ts';
+import { Bits, Bubbles, Halos, Tags, Words, boxLines, footprintLines, gridPlane, overlay, reachLines } from './fx.ts';
 import { MAX_LIGHTS, Pipeline, QUALITY, U, ink } from './gl.ts';
 import { buffer, loadRigs, loadSet, merge, shape, type Rig } from './models.ts';
 import { PartView, PartsLayer, asLive, mats, type PartSet } from './parts.ts';
@@ -32,7 +32,7 @@ export async function createView(canvas: HTMLCanvasElement): Promise<View> {
   let stage: Stage | null = null, stageId = '', grid: THREE.Mesh | null = null, state: RoomState | null = null, still: World | null = null, stillKey = '', time = 0, shake = 0, ready = false, W = 1, H = 1;
   let focus = { x: 8, y: 3.4, h: 9 }, tier: 'low' | 'medium' | 'high' = matchMedia('(pointer: coarse)').matches ? 'medium' : 'high', slow = 0; const phone = matchMedia('(pointer: coarse)').matches;
   const held = new Map<number, { v: PartView; type: PartId; m: ReturnType<typeof mats>; tint: THREE.Vector4; lines: THREE.Mesh; frame: THREE.Mesh; holder: THREE.Group; lh: THREE.Group; x: number; y: number }>();
-  const jobs: (() => void)[] = [];
+  let placedKey = ''; const jobs: (() => void)[] = [];
 
   /* ---------- set-up ---------- */
   const quality = () => { const q = settings.value.quality; return QUALITY[q === 'auto' ? tier : q]; };
@@ -61,8 +61,8 @@ export async function createView(canvas: HTMLCanvasElement): Promise<View> {
   const studio = () => { U.uLift.value = 0; U.uFog.value.set(0, 0, 0); U.uMistY.value = -99; U.uKey.value.setRGB(1.06, 1.0, 0.9); U.uShade.value.setRGB(0.42, 0.44, 0.6); for (const l of U.uLightP.value) l.y = -999; };
   const album = () => {
     for (const id of PART_IDS) shot('part:' + id, () => {
-      studio(); const v = new PartView(parts, id, mats(), true), d = PARTS[id], l = asLive({ id: 3, type: id, gx: 0, gy: 0, o: 0, owner: 0 }, 0, 0, 1, 0); l.off = 0; if (id === 'pendulum') v.update(l, 14, null); else v.update(l, id === 'tnt' ? -1 : 20, null);
-      const tall = id === 'pendulum' ? 5.4 : id === 'crane' ? 3.6 : id === 'terminal' ? 1.7 : id === 'dish' ? 1.7 : id === 'gate' ? 2.4 : d.h + 0.5, wide = id === 'flame' ? 3.6 : id === 'fan' ? 2.4 : id === 'pendulum' ? 3.6 : id === 'hole' ? 2.4 : id === 'coin' ? 1.2 : d.w + 0.55; return { objs: [v.group], cam: look(wide, tall, 4 / 3, [0.34, 0.34, 1], id === 'flame' ? 0.9 : id === 'fan' ? 0.4 : id === 'pendulum' ? 0.8 : 0, id === 'pendulum' ? -1.7 : id === 'crane' ? -0.9 : id === 'terminal' ? 0.2 : id === 'dish' ? 0.15 : id === 'gate' ? 0.5 : 0), w: 240, h: 180, clear: true, done: () => v.dispose() };
+      studio(); const v = new PartView(parts, id, mats(), true), d = PARTS[id], l = asLive({ id: 3, type: id, gx: 0, gy: 0, o: 0, owner: 0 }, 0, 0, 1, 0); l.off = 0; if (id === 'pendulum') v.update(l, 14, null); else v.update(l, id === 'tnt' ? -1 : id === 'flail' ? 17 : id === 'press' ? 5 : 20, null);
+      const tall = id === 'flail' ? 3.4 : id === 'tesla' ? 3.6 : id === 'press' ? 4 : id === 'bumper' ? 1.25 : id === 'bigbomb' ? 3.4 : id === 'pendulum' ? 5.4 : id === 'crane' ? 3.6 : id === 'terminal' ? 1.7 : id === 'dish' ? 1.7 : id === 'gate' ? 2.4 : d.h + 0.5, wide = id === 'flail' ? 4.2 : id === 'tesla' ? 4.4 : id === 'press' ? 3 : id === 'flame' ? 3.6 : id === 'fan' ? 2.4 : id === 'pendulum' ? 3.6 : id === 'hole' ? 2.4 : id === 'coin' ? 1.2 : d.w + 0.55; return { objs: [v.group], cam: look(wide, tall, 4 / 3, [0.34, 0.34, 1], id === 'flail' ? 0.8 : id === 'flame' ? 0.9 : id === 'fan' ? 0.4 : id === 'pendulum' ? 0.8 : 0, id === 'flail' ? 0.9 : id === 'press' ? -1.4 : id === 'pendulum' ? -1.7 : id === 'crane' ? -0.9 : id === 'terminal' ? 0.2 : id === 'dish' ? 0.15 : id === 'gate' ? 0.5 : 0), w: 240, h: 180, clear: true, done: () => v.dispose() };
     });
     CHARACTERS.forEach((_, i) => shot('char:' + i, () => { studio(); const r = new Racer(rig(i)); for (let k = 0; k < 30; k++) r.stand(0, -0.68, 0, -0.75, 'idle', 0.05); return { objs: [r.mesh], cam: look(0.98, 0.98, 1, [0, 0.08, 1], 0, 0.24), w: 220, h: 220, clear: true, done: () => r.dispose() }; }));
     LEVELS.forEach((l) => shot('level:' + l.id, () => { const s = new Stage(kit, l, l.id, near); paint(s); U.uLift.value = 1; const c = look(l.w + 2, l.h + 2, 16 / 9, [0.12, 0.13, 1], l.w / 2, l.h / 2 - 0.5); return { objs: [s.root], cam: c, w: 480, h: 270, clear: false, done: () => s.dispose() }; }));
@@ -70,7 +70,16 @@ export async function createView(canvas: HTMLCanvasElement): Promise<View> {
 
   /* ---------- parts in hand ---------- */
   const drop = (pid: number) => { const q = held.get(pid); if (!q) return; q.v.dispose(); q.holder.removeFromParent(); q.lh.removeFromParent(); q.lines.geometry.dispose(); q.frame.geometry.dispose(); held.delete(pid); };
+  const markMat = overlay(gl.over, '', {}), marks = new THREE.Group(); (markMat.uniforms.uColor!.value as THREE.Color).copy(lin('#ff5a3c')); let markKey = ''; over.add(marks);
+  /** Red frames around everything our bombs would take away. */
+  const aimed = (list: GhostPart[]) => {
+    const placed = state?.placed ?? [], all = list.filter((g) => g.mine && isBomb(g.type)), key = all.map((g) => `${g.type}${g.gx},${g.gy}`).join() + (all.length ? placedKey : '');
+    markMat.uniforms.uAlpha!.value = 0.65 + Math.sin(time * 9) * 0.3; if (key === markKey) return; markKey = key;
+    for (const m of [...marks.children]) { (m as THREE.Mesh).geometry.dispose(); m.removeFromParent(); }
+    for (const g of all) for (const q of blasted(placed, g)) { const c = cellsOf(q), m = new THREE.Mesh(boxLines(c.x0 - 0.06, c.y0 - 0.06, c.x1 + 0.06, c.y1 + 0.06), markMat); m.position.z = 0.8; m.frustumCulled = false; marks.add(m); }
+  };
   const hands = (list: GhostPart[], dt: number) => {
+    aimed(list);
     for (const pid of [...held.keys()]) if (!list.some((g) => g.pid === pid)) drop(pid);
     for (const g of list) {
       let q = held.get(g.pid); const f = footprint(g.type, g.o), cx = g.gx + f.w / 2, cy = g.gy + f.h / 2;
@@ -97,6 +106,7 @@ export async function createView(canvas: HTMLCanvasElement): Promise<View> {
       case 'burner': for (let i = 0; i < 10; i++) bits.add('star', x + (Math.random() - 0.5) * 0.4, y - 0.6, 0.1, (Math.random() - 0.5) * 3, -5 - Math.random() * 4, 0, 0.16, 0.3, i % 2 ? '#ffb02e' : '#ff6a2a', { spin: 9 }); break;
       case 'plate': bits.burst('shard', 10, x, y, 7, 0.17, 0.8, ['#c9a24b', '#8a8f98'], { g: 24, spin: 12, glow: 0 }); words.say('CLANG!', x, y + 1.1, '#ffd24a'); shake = Math.max(shake, own ? 0.35 : 0.1); break;
       case 'spring': layer.get(e.part)?.hit((w ? still_t : 0)); bits.burst('star', 5, x, y - 0.5, 4, 0.12, 0.3, ['#fff3b0']); break;
+      case 'trig': { const l = w?.byId.get(e.part); if (l?.type === 'snap') words.say('CLICK', l.cx, l.cy + 0.9, '#ffd24a', 0.7); else if (l?.type === 'grate') bits.burst('shard', 5, l.cx, l.cy - 0.3, 3, 0.12, 0.7, ['#a9583a', '#8a8f98'], { g: 24, spin: 12, glow: 0 }); break; }
       case 'dish': for (const q of [w?.byId.get(e.part), { cx: e.x, cy: e.y }]) if (q) bits.burst('star', 12, q.cx, q.cy, 5, 0.14, 0.45, ['#58f0ff', '#ffffff'], { spin: 8 }); break;
       case 'terminal': case 'back': bits.burst('star', 10, x, y, 4, 0.13, 0.5, ['#58ff7a', '#d8ffe0'], { spin: 6 }); if (e.k === 'terminal') words.say('SAVED', x, y + 1.3, '#58ff7a', 0.9); break;
       case 'coin': { const c = w?.byId.get(e.part); if (c) bits.burst('star', 10, c.cx, c.cy, 5, 0.14, 0.5, ['#ffd24a', '#fff3b0'], { spin: 8 }); break; }
@@ -106,9 +116,15 @@ export async function createView(canvas: HTMLCanvasElement): Promise<View> {
     }
   };
   let still_t = 0; const boomed = new Set<string>();
-  const booms = (w: World, t: number) => { for (const l of w.live) if (l.type === 'tnt' && l.gone <= t && l.gone > t - 20) { const k = `${stillKey}:${l.id}:${l.gone}`; if (boomed.has(k)) continue; boomed.add(k); bits.burst('puff', 20, l.cx, l.cy, 11, 0.55, 0.75, ['#ffb02e', '#ff7a2a', '#5a5560', '#efe6d2'], { grow: 0.7 }); bits.burst('star', 14, l.cx, l.cy, 15, 0.36, 0.4, ['#fff3b0', '#ffb02e'], { spin: 8 }); bits.burst('shard', 18, l.cx, l.cy, 14, 0.24, 1.3, ['#a9713f', '#c0392b', '#8a8f98'], { g: 24, spin: 14, glow: 0 }); words.say('KA-BOOM', l.cx, l.cy + 1, '#ff7a2a', 2.6); shake = 0.9; sfx('boom', near01(l.cx, l.cy)); } };
+  const blast = (x: number, y: number, k: number, text: string) => {
+    bits.burst('puff', Math.round(20 * k), x, y, 11 * k, 0.55 * k, 0.75, ['#ffb02e', '#ff7a2a', '#5a5560', '#efe6d2'], { grow: 0.7 }); bits.burst('star', Math.round(14 * k), x, y, 15 * k, 0.36 * k, 0.4, ['#fff3b0', '#ffb02e'], { spin: 8 }); bits.burst('shard', Math.round(18 * k), x, y, 14 * k, 0.24, 1.3, ['#a9713f', '#c0392b', '#8a8f98'], { g: 24, spin: 14, glow: 0 });
+    words.say(text, x, y + 1, '#ff7a2a', 2.6 * k); shake = Math.max(shake, Math.min(1, 0.9 * k));
+  };
+  const booms = (w: World, t: number) => { for (const l of w.live) if (l.type === 'tnt' && l.gone <= t && l.gone > t - 20) { const k = `${stillKey}:${l.id}:${l.gone}`; if (boomed.has(k)) continue; boomed.add(k); blast(l.cx, l.cy, 1, 'KA-BOOM'); sfx('boom', near01(l.cx, l.cy)); } };
   /** Sounds fade with the distance from the middle of the picture. */
   const near01 = (x: number, y: number) => Math.max(0, Math.min(1, 1.5 - Math.hypot(x - focus.x, y - focus.y) / Math.max(12, focus.h)));
+  /** Presses and coils start over every few seconds; each start makes a noise. */
+  const beats = (w: World, t: number) => { if (t > shotT && t - shotT < 30) for (const l of w.live) { const p = l.type === 'press' ? FX.pressPeriod : l.type === 'tesla' ? FX.teslaPeriod : 0; if (!p || l.gone <= t || Math.floor((t + l.off) / p) === Math.floor((shotT + l.off) / p)) continue; const v = near01(l.cx, l.cy) * 0.55; if (v > 0.05) sfx(l.type === 'press' ? 'slam' : 'zap', v); } };
   let shotT = 0;
   const shots = (w: World, t: number) => { for (const l of w.live) if (l.type === 'crossbow' && l.gone > t) { const a = t - 40 - l.off, b = shotT - 40 - l.off; if (a >= 0 && t > shotT && t - shotT < 30 && (b < 0 || Math.floor(a / FX.bowPeriod) > Math.floor(b / FX.bowPeriod))) { const v = near01(l.cx, l.cy) * 0.6; if (v > 0.05) sfx('shot', v); } } shotT = t; };
   const steps = new Map<number, number>();
@@ -129,9 +145,9 @@ export async function createView(canvas: HTMLCanvasElement): Promise<View> {
     if (grid) { grid.visible = phase === 'build'; }
     // Parts
     if (want !== 'lobby') {
-      const w = race ? session!.world! : null, key = `${s!.code}:${s!.round}:${race ? 'w' : 'b'}:${s!.placed.length}:${s!.level}`;
+      const w = race ? session!.world! : null, key = `${s!.code}:${s!.round}:${race ? 'w' : 'b'}:${placedKey}:${s!.level}`;
       if (w) { still = w; stillKey = key; } else if (key !== stillKey || !still) { still = new World(levelById(s!.level), s!.placed, true); stillKey = key; }
-      still_t = race ? Math.max(0, phase === 'score' ? Math.min(tick, s!.endTick + 200) : tick) : 0; layer.sync(still.live as Live[], key); layer.update(race ? still_t : 0, still); if (race) { booms(still, still_t); shots(still, still_t); }
+      still_t = race ? Math.max(0, phase === 'score' ? Math.min(tick, s!.endTick + 200) : tick) : 0; layer.sync(still.live as Live[], key); layer.update(race ? still_t : 0, still); if (race) { booms(still, still_t); beats(still, still_t); shots(still, still_t); }
     } else layer.sync([], 'lobby');
     hands(phase === 'build' ? ghosts : [], dt);
     // People
@@ -139,7 +155,7 @@ export async function createView(canvas: HTMLCanvasElement): Promise<View> {
       const list = session!.racers(), t = tick; let own = list.filter((r) => r.mine && r.st === ST.RUN);
       for (const r of list) {
         const q = racer('p' + r.id, r.ch), seat = s!.seats.find((k) => k.id === r.id); q.show(true); shown.add(`p${r.id}:${r.ch}`); q.update(r, dt); spots.set(r.id, { x: r.x, y: r.y });
-        if (r.st === ST.RUN && r.ground && Math.abs(r.vx) > 6) { const n = (steps.get(r.id) ?? 0) + dt; steps.set(r.id, n > 0.13 ? 0 : n); if (n > 0.13) bits.dust(r.x - Math.sign(r.vx) * 0.25, r.y - 0.6, 1, Math.sign(r.vx)); }
+        if (r.st === ST.RUN && r.ground && Math.abs(r.vx) > 4.5) { const fast = Math.abs(r.vx) > 7.6, gap = fast ? 0.075 : 0.2, n = (steps.get(r.id) ?? 0) + dt; steps.set(r.id, n > gap ? 0 : n); if (n > gap) bits.dust(r.x - Math.sign(r.vx) * 0.3, r.y - 0.6, fast ? 2 : 1, Math.sign(r.vx) * (fast ? 1.6 : 1)); }
         if (r.wall && r.vy < -1 && Math.random() < dt * 18) bits.add('puff', r.x + r.wall * 0.36, r.y - 0.3, 0.2, 0, 1, 0, 0.09, 0.3, '#c9bfae'); if (r.coin && r.st === ST.RUN && Math.random() < dt * 8) bits.add('star', r.x, r.y + 0.9, 0.1, 0, 1, 0, 0.12, 0.4, '#ffd24a', { spin: 5 });
         if (seat && r.st !== ST.DEAD) { tagged.add(r.id); tags.put(r.id, seat.name, PLAYER_COLORS[(r.id - 1) % 6]!, r.mine, r.x, r.y + 1.32, 0.9, (focus.h / 17) * 0.8 * small, r.mine && t > 90 && list.length < 2 ? 0 : 0.95); }
       }
@@ -171,7 +187,8 @@ export async function createView(canvas: HTMLCanvasElement): Promise<View> {
   void Promise.all([loadSet('/models/kit.glb').then((m) => { kit = m; step(); }), loadSet('/models/parts.glb').then((m) => { m.forEach((v, k) => parts.set(k, v)); step(); }), loadRigs('/models/characters.glb').then((m) => { rigs = m; step(); })]).then(() => { const flag = parts.get('flag'); if (flag) kit.set('flag', flag); go('lobby'); album(); step(); ready = true; loading.value = { done: 4, total: 4, ready: true }; });
   let current: Session | null = null;
   return {
-    state(s, _old) { state = s; if (!s) { racers.forEach((r) => r.dispose()); racers.clear(); } },
+    boom(type, x, y) { const big = type === 'bigbomb'; blast(x, y, big ? 1.35 : 0.8, big ? 'KA-BOOM' : 'BOOM'); },
+    state(s, _old) { state = s; placedKey = s ? s.placed.map((p) => p.id).join() : ''; if (!s) { racers.forEach((r) => r.dispose()); racers.clear(); } },
     event: (e, own) => event(e, own, current?.world ?? null), emote: (pid, n) => { bubbles.say(pid, n); for (const [k, r] of racers) if (k.startsWith(`p${pid}:`)) r.play(n % 4); },
     frame: (dt, session, ghosts) => { current = session; draw(dt, session, ghosts); },
     cellAt(px, py) { ray.setFromCamera(new THREE.Vector2((px / W) * 2 - 1, 1 - (py / H) * 2), cam); ray.ray.intersectPlane(plane, hit); return { x: hit.x, y: hit.y }; },

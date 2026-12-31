@@ -1,12 +1,13 @@
 /** Building and racing: the thin frame around the course. */
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { PARTS } from '../../../shared/catalog.ts';
+import { isBomb, PARTS } from '../../../shared/catalog.ts';
+import { CHARACTERS } from '../../../shared/characters.ts';
 import { PHASE_TIME } from '../../../shared/const.ts';
 import { ST } from '../../../shared/sim.ts';
 import { sfx } from '../audio.ts';
 import { colorOf } from '../game.ts';
-import { countdown, device, feed, ghosts, left, mine, panel, pictures, progress, room, sources } from '../store.ts';
-import { Btn, Clock, SeatFace, Title, Who, cx, game } from './bits.tsx';
+import { countdown, device, feed, ghosts, left, mine, panel, pictures, progress, room, settings, sources } from '../store.ts';
+import { Btn, Clock, FullBtn, SeatFace, Title, Who, cx, game } from './bits.tsx';
 import { EMOTES } from './emotes.ts';
 import { Act, Icon } from './icons.tsx';
 import { Stencil } from './stencil.tsx';
@@ -20,15 +21,15 @@ export function BuildScreen() {
   const wait = s.seats.filter((q) => s.hands[q.id]?.left && !mine.value.includes(q.id) && q.online), hand = busy[0] ? s.hands[busy[0]] : undefined, ok = busy[0] ? ghosts.value[busy[0]]?.ok ?? false : false;
   return (
     <div class="build">
-      <div class="corner tl"><MenuBtn /></div>
+      <div class="corner tl"><MenuBtn /><FullBtn bare race /></div>
       <div class="tophold">
         {busy.map((id) => {
           const h = s.hands[id]!, p = PARTS[h.type], src = sources.value[id] ?? 'any', finger = touch && src === 'any', pic = pictures.value[`part:${h.type}`], fits = ghosts.value[id]?.ok ?? false;
           return (
             <section key={id} class="plate dark inhand" data-ui style={{ '--c': colorOf(id) }}>
               <span class="pic">{pic ? <img src={pic} alt="" draggable={false} /> : null}</span>
-              <div class="what"><b>{busy.length > 1 ? <><Who id={id} />{': '}</> : null}{p.name}{p.count ? ` (${p.count - h.left + 1} of ${p.count})` : ''}</b>{fits ? null : <em class="nofit"><Icon n="cross" />Does not fit here</em>}
-                <p class="how">{finger ? 'Drag it over the course. It hangs just above your finger.' : <><span><Act a="move" src={src} />move</span>{p.orients.length > 1 ? <span><Act a="turn" src={src} />turn</span> : null}<span><Act a="jump" src={src} />place</span></>}</p>
+              <div class="what"><b>{busy.length > 1 ? <><Who id={id} />{': '}</> : null}{p.name}{p.count ? ` (${p.count - h.left + 1} of ${p.count})` : ''}</b>{fits ? null : <em class="nofit"><Icon n="cross" />{isBomb(h.type) ? 'No part here' : 'Does not fit here'}</em>}
+                <p class="how">{finger ? (isBomb(h.type) ? 'Drag it onto the part you want to blow up.' : 'Drag it over the course. It hangs just above your finger.') : <><span><Act a="move" src={src} />move</span>{p.orients.length > 1 ? <span><Act a="turn" src={src} />turn</span> : null}<span><Act a="jump" src={src} />{isBomb(h.type) ? 'blow it up' : 'place'}</span></>}</p>
               </div>
             </section>
           );
@@ -39,7 +40,7 @@ export function BuildScreen() {
       {hand && touch ? (
         <div class="thumb" data-ui>
           {PARTS[hand.type].orients.length > 1 ? <button type="button" class="big round" data-ui onClick={() => game.touchTurn()}><Icon n="turn" /><b>Turn</b></button> : null}
-          <button type="button" class={cx('big round go', !ok && 'no')} aria-disabled={!ok} data-ui onClick={() => game.touchPlace()}><Icon n="place" /><b>Place</b></button>
+          <button type="button" class={cx('big round go', !ok && 'no')} aria-disabled={!ok} data-ui onClick={() => game.touchPlace()}><Icon n="place" /><b>{isBomb(hand.type) ? 'Boom' : 'Place'}</b></button>
         </div>
       ) : null}
     </div>
@@ -99,17 +100,25 @@ export function Countdown() {
     </div>
   );
 }
+/** In the first rounds, while everybody waits for the start. */
+function Reminder() {
+  const s = room.value!;
+  return <div class="remind">{mine.value.map((id) => {
+    const src = sources.value[id] ?? 'any', q = s.seats.find((k) => k.id === id); if (!q) return null; const gadget = s.settings.gadgets && CHARACTERS[q.ch]!.gadget !== 'plate';
+    return <p key={id} class="plate dark" style={{ '--c': colorOf(id) }}>{device.value === 'touch' && src === 'any' ? <span>Push the stick to the edge of its ring to sprint</span> : <><span><Act a="sprint" src={src} />{settings.value.autoSprint ? 'hold to go slowly' : 'hold to sprint'}</span><span><Act a="jump" src={src} />jump</span>{gadget ? <span><Act a="gadget" src={src} />{CHARACTERS[q.ch]!.gadgetName}</span> : null}</>}</p>;
+  })}</div>;
+}
 export function RaceScreen() {
   const s = room.value!, run = s.phase === 'run', racing = mine.value.some((id) => (progress.value[id]?.st ?? ST.RUN) === ST.RUN && s.seats.some((q) => q.id === id && !q.waiting)), hot = run && left.value <= 10;
   return (
     <div class="race">
       <div class="hud">
-        <div class="side"><MenuBtn />{run && racing ? <GiveUp /> : null}</div>
+        <div class="side"><MenuBtn /><FullBtn bare race />{run && racing ? <GiveUp /> : null}</div>
         <div class={cx('gaugebar plate dark', hot && 'hot')}><span class="time" role="timer"><Stencil text={String(run ? left.value : PHASE_TIME.run)} /></span><Strip /></div>
         <div class="side end"><Emotes /></div>
       </div>
       <Feed />
-      {!run ? <div class="ready"><Title text={`Round ${s.round}`} /></div> : null}
+      {!run ? <div class="ready"><Title text={`Round ${s.round}`} />{s.round < 3 && racing ? <Reminder /> : null}</div> : null}
       <Countdown /><Watching />
       {device.value === 'touch' && panel.value === 'none' && racing ? <TouchPad /> : null}
     </div>

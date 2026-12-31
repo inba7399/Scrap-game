@@ -17,4 +17,4 @@ one() {
 }
 export -f one
 if [ $# -gt 0 ]; then ids="$*"; else ids=$(ls art/parts | grep -v '^_' | sed 's/\.sculta$//'); fi
-printf '%s\n' $ids | xargs -P 4 -I{} bash -c 'one {}'
+printf '%s\n' $ids | xargs -P "${JOBS:-2}" -I{} bash -c 'one {}'

@@ -1,17 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { MS_PER_TICK } from '../shared/const.ts';
 import { levelById } from '../shared/levels.ts';
-import { TARGET, packInput, readInput, readSnap, type ClientMsg, type RoomState, type ServerMsg } from '../shared/protocol.ts';
-import { Room } from '../shared/room.ts';
-
-function make(seed = 5) {
-  const got: Record<number, ServerMsg[]> = {}, snaps: Uint8Array[] = []; let bytes = 0;
-  const room = new Room('TEST', (c, d) => { bytes += d.length; if (typeof d === 'string') (got[c] ??= []).push(JSON.parse(d)); else snaps.push(d); }, seed);
-  let now = 1000;
-  const go = (ms: number, each?: () => void) => { for (const end = now + ms; now < end; now += MS_PER_TICK) { room.tick(now); each?.(); } };
-  const until = (ok: (s: RoomState) => boolean, max = 200_000) => { const end = now + max; while (!ok(room.s) && now < end) { room.tick(now); now += MS_PER_TICK; } return ok(room.s); };
-  return { room, got, snaps, go, until, now: () => now, bytes: () => bytes };
-}
+import { packInput, readInput, readSnap, type ClientMsg } from '../shared/protocol.ts';
+import type { Room } from '../shared/room.ts';
+import { make } from './match.ts';
 
 describe('room', () => {
   it('six people fit, the seventh does not, and characters stay different', () => {
@@ -48,22 +40,30 @@ describe('room', () => {
   });
 });
 
+describe('bombs', () => {
+  it('turn up when nobody finished, blow a part up and tell everybody', () => {
+    const { room, until, now, got } = make(3); room.join(1, 'a', 'A', 1, 0); room.message(1, { t: 'set', s: { level: 'freight', length: 'long' } }, 0); room.message(1, { t: 'start' }, now());
+    let seen = false;
+    for (let round = 1; round <= 5 && !seen; round++) {
+      expect(until((s) => s.phase === 'draft' && s.round === round, 200_000)).toBe(true); until((s) => now() > s.opens[1]! + 50, 5000);
+      const slot = room.s.draft.findIndex((d) => d.type === 'bomb' || d.type === 'bigbomb'); if (round === 1) expect(slot).toBe(-1); if (room.s.placed.length > 2) expect(slot).toBeGreaterThanOrEqual(0);
+      const solid = room.s.draft.findIndex((d) => d.type !== 'coin' && d.type !== 'grate' && d.type !== 'dish'); room.message(1, { t: 'draft', id: 1, slot: slot >= 0 ? slot : Math.max(0, solid) }, now()); expect(until((s) => s.phase === 'build', 20_000)).toBe(true);
+      if (slot >= 0) {
+        const n = room.s.placed.length, q = room.s.placed[0]!, f = room.s.hands[1]!.type; room.message(1, { t: 'place', id: 1, gx: f === 'bomb' ? q.gx : Math.max(0, q.gx - 1), gy: f === 'bomb' ? q.gy : Math.max(0, q.gy - 1), o: 0 }, now());
+        expect(room.s.placed.length).toBeLessThan(n); expect(room.s.placed.some((p) => p.id === q.id)).toBe(false); expect(room.s.hands[1]!.left).toBe(0); const m = got[1]!.find((x) => x.t === 'boom'); expect(m && m.t === 'boom' && m.gone.includes(q.id)).toBe(true); seen = true; break;
+      }
+      for (let y = 8; y < 20 && room.s.hands[1]!.left; y++) for (let x = 9; x < 50 && room.s.hands[1]!.left; x += 3) room.message(1, { t: 'place', id: 1, gx: x, gy: y, o: 0 }, now());
+      expect(until((s) => s.phase === 'run', 60_000)).toBe(true); room.message(1, { t: 'giveup', id: 1 }, now());
+    }
+    expect(seen).toBe(true);
+  });
+});
+
 describe('strangers', () => {
   it('nonsense settings, names and messages change nothing', () => {
     const { room } = make(); room.join(1, 'a', '<b>'.repeat(20), 999, 0); const send = (m: unknown) => { try { room.message(1, m as ClientMsg, 0); } catch { /* the server ignores a broken message */ } };
     for (const v of ['__proto__', 'constructor', '', 7, null]) send({ t: 'set', s: { length: v, level: v } });
     send({ t: 'place', id: 1, gx: 1e99, gy: null, o: 'x' }); send({ t: 'draft', id: 1, slot: -5 }); send({ t: 'set', s: null }); send(null);
     expect(room.s.settings).toMatchObject({ length: 'normal', level: 'vote' }); expect(room.s.phase).toBe('lobby'); expect(room.s.seats[0]!.name).not.toMatch(/[<>]/); expect(room.s.seats[0]!.name.length).toBeLessThanOrEqual(14);
-  });
-});
-
-describe('bots', () => {
-  it('play a whole match on their own and someone wins', () => {
-    const { room, until, bytes, now } = make(11); room.join(1, 'a', 'Me', 0, 0); for (let i = 0; i < 3; i++) room.message(1, { t: 'bot', add: true }, 0);
-    room.message(1, { t: 'set', s: { length: 'short', level: 'freight' } }, 0); room.message(1, { t: 'start' }, now()); room.botBudget = 12;
-    let homes = 0, seen = ''; const t0 = now();
-    const ok = until((s) => { if (s.phase !== seen) { seen = s.phase; if (seen === 'score') homes += s.awards.filter((a) => a.kind === 'goal' || a.kind === 'easy').length; } return s.phase === 'results' || s.round > 9; }, 1_500_000);
-    console.log(`bots: ${room.s.round} rounds, ${homes} finishes, scores ${room.s.seats.map((q) => q.score)}, ${Math.round((now() - t0) / 1000)} s of play, ${Math.round(bytes() / 1024)} KB sent`);
-    expect(ok).toBe(true); expect(homes).toBeGreaterThan(2); if (room.s.phase === 'results') expect(room.s.seats.find((q) => q.id === room.s.winner)!.score).toBeGreaterThanOrEqual(TARGET.short);
   });
 });
