@@ -1,44 +1,48 @@
-/** What happened, in plain English. For the line under the board and for the history. */
-import { DEEDS, SQUARES } from '../../../../shared/business/board.ts';
+/** What happened, in both languages: for the log and for the line while it is being shown. Hindi uses forms that fit every player, whoever it is. */
+import { cardText } from '../../../../shared/business/cards.ts';
 import type { GameEvent, Why } from '../../../../shared/business/types.ts';
-import { colorOf, rupees, seatOf } from '../store.ts';
-import { cardText } from './rules.ts';
+import { rupees, seatOf, settings } from '../store.ts';
+import { hindi, place, t } from './text.ts';
 
-export const nameOf = (id: number) => (id === 0 ? 'the bank' : seatOf(id)?.name || `Player ${id}`);
-export const deedName = (i: number) => DEEDS[i]?.name ?? SQUARES[i]?.name ?? '?';
-export const nth = (n: number) => `${n}${n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th'}`;
-/** Railways, Electric Company: no plural or article trouble with "a deed". */
-export const list = (names: string[]) => (names.length < 2 ? names[0] ?? 'nothing' : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
+/** Name of a player, 0: the bank. */
+export const who = (id: number) => (id === 0 ? t('bank') : seatOf(id)?.name || t('player', { n: id }));
+/** { a b }: { en, hi } without writing every sentence twice in a switch. */
+const two = (en: string, hi: string) => (hindi() ? hi : en);
 
-function paid(from: number, to: number, amount: number, why: Why, deed?: number): string {
-  const a = nameOf(from), b = nameOf(to), m = rupees(amount), d = deed === undefined ? '' : deedName(deed);
-  if (from === 0) return why === 'go' ? `${b} passes GO and gets ${m}.` : why === 'sell' ? `${b} gives buildings back and gets ${m}.` : why === 'mortgage' ? `${b} gets ${m} for the mortgage${d ? ` on ${d}` : ''}.` : `${b} gets ${m} from the bank.`;
-  switch (why) {
-    case 'rent': return `${a} pays ${m} rent to ${b}${d ? ` for ${d}` : ''}.`;
-    case 'price': case 'deal': return `${a} pays ${m}${d ? ` for ${d}` : ''}.`; case 'auction': return `${a} pays ${m}${d ? ` for ${d}` : ''} in the auction.`;
-    case 'income': return `${a} pays ${m} income tax.`; case 'wealth': return `${a} pays ${m} wealth tax.`; case 'fine': return `${a} pays ${m} to leave jail.`;
-    case 'club': return `Club: ${a} pays ${m} to ${b}.`; case 'rest': return `Rest House: ${a} pays ${m} to ${b}.`;
-    case 'house': return `${a} pays ${m} for a house${d ? ` in ${d}` : ''}.`; case 'hotel': return `${a} pays ${m} for a hotel${d ? ` in ${d}` : ''}.`;
-    case 'lift': return `${a} pays ${m} to lift the mortgage${d ? ` on ${d}` : ''}.`; case 'interest': return `${a} pays ${m} interest${d ? ` for ${d}` : ''}.`;
-    default: return to === 0 ? `${a} pays ${m} to the bank.` : `${a} pays ${m} to ${b}.`;
+function paid(from: number, to: number, amount: number, reason: Why, deed?: number): string {
+  const a = who(from), b = who(to), m = rupees(amount), d = deed === undefined ? '' : place(deed), en = d && ` for ${d}`, hi = d && `${d} के `;
+  if (from === 0) return reason === 'go' ? two(`${b} gets the salary: ${m}.`, `${b} को वेतन मिला: ${m}।`) : reason === 'sell' ? two(`${b} sells a building and gets ${m}.`, `${b} ने इमारत बेची, ${m} मिले।`) : reason === 'mortgage' ? two(`${b} gets ${m} for the mortgage${d && ` on ${d}`}.`, `${b} को ${hi}गिरवी के ${m} मिले।`) : two(`${b} gets ${m} from the bank.`, `${b} को बैंक से ${m} मिले।`);
+  switch (reason) {
+    case 'rent': return two(`${a} pays ${b} ${m} rent${en}.`, `${a} ने ${b} को ${hi}किराये के ${m} दिए।`);
+    case 'price': case 'deal': return two(`${a} pays ${m}${en}.`, `${a} ने ${hi}${m} दिए।`); case 'auction': return two(`${a} pays ${m}${en} in the auction.`, `${a} ने नीलामी में ${hi}${m} दिए।`);
+    case 'income': return two(`${a} pays ${m} income tax.`, `${a} ने ${m} आयकर दिया।`); case 'wealth': return two(`${a} pays ${m} wealth tax.`, `${a} ने ${m} संपत्ति कर दिया।`); case 'fine': return two(`${a} pays ${m} to leave jail.`, `${a} ने जेल से निकलने के ${m} दिए।`);
+    case 'club': return two(`Club: ${a} pays ${b} ${m}.`, `क्लब: ${a} ने ${b} को ${m} दिए।`); case 'rest': return two(`Rest House: ${a} pays ${b} ${m}.`, `विश्राम गृह: ${a} ने ${b} को ${m} दिए।`);
+    case 'house': return two(`${a} pays ${m} for a house${d && ` in ${d}`}.`, `${a} ने मकान के ${m} दिए।`); case 'hotel': return two(`${a} pays ${m} for a hotel${d && ` in ${d}`}.`, `${a} ने होटल के ${m} दिए।`);
+    case 'lift': return two(`${a} pays ${m} to redeem ${d || 'a deed'}.`, `${a} ने ${d ? `${d} को ` : ''}छुड़ाने के ${m} दिए।`); case 'interest': return two(`${a} pays ${m} interest${en}.`, `${a} ने ${hi}ब्याज के ${m} दिए।`);
+    default: return two(`${a} pays ${b} ${m}.`, `${a} ने ${b} को ${m} दिए।`);
   }
 }
-const say = (e: GameEvent): [id: number, text: string] | null => {
+/** '': nothing worth a line. */
+export function words(e: GameEvent): string {
+  const a = 'id' in e ? who(e.id) : '', d = 'deed' in e && e.deed !== undefined ? place(e.deed) : '';
   switch (e.k) {
-    case 'dice': return [e.id, e.why === 'order' ? `${nameOf(e.id)} throws ${e.a + e.b} for the start.` : `${nameOf(e.id)} throws ${e.a} and ${e.b}${e.a === e.b ? ', a double' : ''}.`];
-    case 'first': return [e.id, `${nameOf(e.id)} begins.`]; case 'turn': return [e.id, `${nameOf(e.id)}'s turn.`];
-    case 'move': return [e.id, e.straight ? `${nameOf(e.id)} goes straight to ${deedName(e.to)}.` : `${nameOf(e.id)} walks to ${deedName(e.to)}.`];
-    case 'pay': return e.amount ? [e.from || e.to, paid(e.from, e.to, e.amount, e.why, e.deed)] : null;
-    case 'offer4': return [e.id, `${nameOf(e.id)} can buy ${deedName(e.deed)}.`];
-    case 'deed': return [e.to || e.from, e.to === 0 ? `${deedName(e.deed)} goes back to the bank.` : `${nameOf(e.to)} now owns ${deedName(e.deed)}.`];
-    case 'auction': return [0, `Auction: ${deedName(e.deed)}.`]; case 'bid': return [e.id, `${nameOf(e.id)} bids ${rupees(e.to)}.`]; case 'fold': return [e.id, `${nameOf(e.id)} is out of the auction.`]; case 'unsold': return [0, `Nobody wants ${deedName(e.deed)}. The bank keeps it.`];
-    case 'card': return [e.id, `${nameOf(e.id)}: ${cardText(e.deck, e.n)}`];
-    case 'jail': return [e.id, `${nameOf(e.id)} goes to jail.`]; case 'free': return [e.id, e.how === 'doubles' ? `A double: ${nameOf(e.id)} is free.` : e.how === 'fine' ? `${nameOf(e.id)} is free again.` : `Three turns are over: ${nameOf(e.id)} is free.`];
-    case 'build': return [e.id, e.houses === 4 ? `${nameOf(e.id)} builds a hotel in ${deedName(e.deed)}.` : `${nameOf(e.id)} builds in ${deedName(e.deed)}: ${e.houses} ${e.houses === 1 ? 'house' : 'houses'}.`];
-    case 'unbuild': return [e.id, `${nameOf(e.id)} gives back a building in ${deedName(e.deed)}.`];
-    case 'mortgage': return [e.id, e.on ? `${nameOf(e.id)} mortgages ${deedName(e.deed)}.` : `${nameOf(e.id)} lifts the mortgage on ${deedName(e.deed)}.`];
-    case 'offer': return [e.offer.from, `${nameOf(e.offer.from)} makes ${nameOf(e.offer.to)} an offer.`]; case 'answer': return e.back ? [e.offer.from, `${nameOf(e.offer.from)} takes the offer back.`] : [e.offer.to, e.yes ? `${nameOf(e.offer.to)} takes the offer of ${nameOf(e.offer.from)}.` : `No deal between ${nameOf(e.offer.from)} and ${nameOf(e.offer.to)}.`];
-    case 'debt': return [e.id, `${nameOf(e.id)} must raise money: ${rupees(e.amount)} for ${nameOf(e.to)}.`]; case 'bankrupt': return [e.id, `${nameOf(e.id)} is bankrupt.`]; case 'over': return [e.id, `${nameOf(e.id)} wins the game.`];
+    case 'dice': { const same = e.a === e.b; return e.why === 'order' ? two(`${a} rolls ${e.a + e.b} for the start.`, `${a} ने शुरुआत के लिए ${e.a + e.b} फेंका।`) : two(`${a} rolls ${e.a} and ${e.b}${same ? ', a double' : ''}.`, `${a} ने ${e.a} और ${e.b} फेंका${same ? ', डबल' : ''}।`); }
+    case 'first': return two(`${a} begins.`, `पहली बारी ${a} की।`); case 'turn': return two(`${a}'s turn.`, `${a} की बारी।`);
+    case 'move': return e.straight ? two(`${a} goes straight to ${place(e.to)}.`, `${a} सीधे ${place(e.to)} पर।`) : two(`${a} walks to ${place(e.to)}.`, `${a} अब ${place(e.to)} पर।`);
+    case 'pay': return e.amount ? paid(e.from, e.to, e.amount, e.why, e.deed) : '';
+    case 'offer4': return two(`${a} can buy ${d}.`, `${a} के लिए ${d} बिकाऊ है।`);
+    case 'deed': return e.to === 0 ? two(`${d} goes back to the bank.`, `${d} वापस बैंक के पास।`) : two(`${who(e.to)} now owns ${d}.`, `${d} के मालिक अब ${who(e.to)}।`);
+    case 'auction': return two(`Auction: ${d}.`, `नीलामी: ${d}।`); case 'bid': return two(`${a} bids ${rupees(e.to)}.`, `${a} की बोली ${rupees(e.to)}।`); case 'fold': return two(`${a} is out of the auction.`, `${a} नीलामी से बाहर।`); case 'unsold': return two(`Nobody wants ${d}. The bank keeps it.`, `${d} किसी ने नहीं लिया। बैंक के पास रहेगा।`);
+    case 'card': return `${a}: ${cardText(e.deck, e.n, settings.value.lang)}`;
+    case 'jail': return two(`${a} goes to jail.`, `${a} जेल में।`);
+    case 'free': return e.how === 'doubles' ? two(`A double: ${a} is free.`, `डबल! ${a} जेल से बाहर।`) : e.how === 'fine' ? two(`${a} is free again.`, `${a} जेल से बाहर।`) : two(`Three turns are over: ${a} is free.`, `तीन बारी पूरी: ${a} जेल से बाहर।`);
+    case 'build': return e.houses === 4 ? two(`${a} builds a hotel in ${d}.`, `${a} ने ${d} में होटल बनाया।`) : two(`${a} builds house ${e.houses} in ${d}.`, `${a} ने ${d} में मकान ${e.houses} बनाया।`);
+    case 'unbuild': return two(`${a} gives back a building in ${d}.`, `${a} ने ${d} की इमारत लौटाई।`);
+    case 'mortgage': return e.on ? two(`${a} mortgages ${d}.`, `${a} ने ${d} को गिरवी रखा।`) : two(`${a} redeems ${d}.`, `${a} ने ${d} को छुड़ाया।`);
+    case 'offer': return two(`${who(e.offer.from)} offers ${who(e.offer.to)} a deal.`, `${who(e.offer.from)} ने ${who(e.offer.to)} को सौदा दिया।`);
+    case 'answer': return e.back ? two(`${who(e.offer.from)} takes the offer back.`, `${who(e.offer.from)} ने सौदा वापस लिया।`) : e.yes ? two(`${who(e.offer.to)} takes the offer.`, `${who(e.offer.to)} को सौदा मंज़ूर।`) : two(`${who(e.offer.to)} says no to the offer.`, `${who(e.offer.to)} को सौदा मंज़ूर नहीं।`);
+    case 'debt': return two(`${a} must raise ${rupees(e.amount)} for ${who(e.to)}.`, `${a} को ${who(e.to)} के लिए ${rupees(e.amount)} जुटाने हैं।`); case 'bankrupt': return two(`${a} is bankrupt.`, `${a} दिवालिया।`); case 'over': return two(`${a} wins the game.`, `${a} की जीत!`);
   }
-};
-export function words(e: GameEvent): { text: string; color: string } | null { const q = say(e); return q ? { text: q[1], color: q[0] ? colorOf(q[0]) : '#22384f' } : null; }
+}
+/** Whom a line is about, for its colour; 0: nobody. */
+export const about = (e: GameEvent): number => ('id' in e ? e.id : e.k === 'pay' ? e.from || e.to : e.k === 'deed' ? e.to || e.from : e.k === 'offer' ? e.offer.from : e.k === 'answer' ? (e.back ? e.offer.from : e.offer.to) : 0);

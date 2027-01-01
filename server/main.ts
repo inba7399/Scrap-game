@@ -1,5 +1,5 @@
 /** The server of all games: hosts the rooms and, after a build, the files too. One process, one port.
- *  Scrapyard Stampede talks on /ws, Patchwork Prix on /ws/kart, Indian Business on /ws/business; a room code belongs to one of them, GET /find/<CODE> says to which. */
+ *  Scrapyard Stampede talks on /ws, Patchwork Prix on /ws/kart, the Business Game on /ws/business; a room code belongs to one of them, GET /find/<CODE> says to which. */
 import { createServer } from 'node:http';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
@@ -14,6 +14,7 @@ import { KartRoom } from '../shared/kart/room.ts';
 import { TRACKS, trackOf } from '../shared/kart/tracks/index.ts';
 import { BUSINESS_PROTOCOL, type BusinessClientMsg, type BusinessServerMsg } from '../shared/business/protocol.ts';
 import { TableRoom } from '../shared/business/room.ts';
+import { say } from '../shared/business/sentences.ts';
 
 const PORT = Number(process.env.PORT ?? 8787), ROOT = resolve(process.env.STATIC_DIR ?? 'dist/web');
 const MAX_ROOMS = Number(process.env.MAX_ROOMS ?? 200);
@@ -118,11 +119,11 @@ tableWss.on('connection', (ws) => {
     try {
       const m = JSON.parse(String(raw)) as BusinessClientMsg; if (!m || typeof m !== 'object') return;
       if (m.t === 'create' || m.t === 'join') {
-        if (m.v !== BUSINESS_PROTOCOL) return fail('version', 'The game was updated. Reload the page.');
+        if (m.v !== BUSINESS_PROTOCOL) return fail('version', say('updated'));
         if (typeof m.token !== 'string' || m.token.length < 8) return; room?.leave(id); room = null;
         const code = m.t === 'create' ? newCode() : String(m.code ?? '').trim().toUpperCase(); let r = tables.get(code);
-        if (m.t === 'create') { if (full()) return fail('full', 'The server is full. Try again later.'); r = new TableRoom(code, send); tables.set(code, r); }
-        if (!r) return fail('nocode', rooms.has(code) ? `${code} is a room of Scrapyard Stampede.` : karts.has(code) ? `${code} is a room of Patchwork Prix.` : `There is no room ${code.slice(0, 4)}.`);
+        if (m.t === 'create') { if (full()) return fail('full', say('serverFull')); r = new TableRoom(code, send); tables.set(code, r); }
+        if (!r) return fail('nocode', rooms.has(code) ? say('stampede', { code }) : karts.has(code) ? say('kart', { code }) : say('noRoom', { code: code.slice(0, 4) }));
         const no = r.join(id, m.token.slice(0, 64), m.name, m.piece, steady()); if (no) return fail(no.code, no.msg); room = r;
       } else if (m.t === 'leave') { room?.leave(id); room = null; } else room?.message(id, m, steady());
     } catch { /* a broken message is ignored */ }

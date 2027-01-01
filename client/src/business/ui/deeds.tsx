@@ -1,112 +1,96 @@
-/** Title deeds: the card itself, what stands on a space, and "my deeds" with building, selling and mortgages. */
+/** Title deeds: the card itself, what a tap on the board shows, the four small windows (build, sell, mortgage, redeem), and everything a player owns. */
 import { signal } from '@preact/signals';
-import { useEffect, useRef } from 'preact/hooks';
-import { cities, DEEDS, RULES, SQUARES } from '../../../../shared/business/board.ts';
-import { type Deed, type GameState, GROUPS } from '../../../../shared/business/types.ts';
-import { act, colorOf, device, draft, game, looked, me, mine, myMove, pictures, rupees, showing } from '../store.ts';
-import { Btn, closePanel, cx, Face, Head, openPanel, play, snd, useFocus, Who, Words } from './bits.tsx';
-import { Built, Icon, type IconName } from './icons.tsx';
-import { can, deedsOf, type Do, playerOf, rentOf, sellGain } from './rules.ts';
-import { nameOf } from './words.ts';
-
-export const groupColor = (group: number) => (group < 0 ? '#34506e' : GROUPS[group]!.color);
-/** Dark writing on the light colours. */
-const onLight = (group: number) => group === 1 || group === 3 || group === 5;
-export const headStyle = (d: Deed) => ({ '--g': groupColor(d.group), '--on': onLight(d.group) ? '#2c1a12' : '#fff8ea' });
-const housesText = (n: number) => (n === 4 ? 'hotel' : n === 1 ? '1 house' : `${n} houses`);
+import type { ComponentChildren } from 'preact';
+import { useRef } from 'preact/hooks';
+import { cities, DEEDS, ENOUGH, RULES, SQUARES } from '../../../../shared/business/board.ts';
+import { type GameState, GROUPS } from '../../../../shared/business/types.ts';
+import { colorOf, draft, game, looked, me, panel, rupees, showing } from '../store.ts';
+import { Btn, closePanel, cx, Face, inkOf, openPanel, play, Rich, snd, useFocus, Who, Win } from './bits.tsx';
+import { Built, Icon } from './icons.tsx';
+import { can, deedsOf, type Do, groupColor, headStyle, playerOf, rentOf, sellGain } from './rules.ts';
+import { colorName, type Key, place, t, why } from './text.ts';
+import { who } from './words.ts';
 
 /** What a card says: every step of the rent, and which one counts now. */
-export function DeedCard({ i, cls }: { i: number; cls?: string }) {
-  const d = DEEDS[i]; if (!d) return null; const s = game.value, q = s?.deeds[i], now = s && q?.owner && !q.mortgaged ? rentOf(s, i) : -1;
-  const rows: [string, number][] = d.group < 0 ? [['Rent', d.rent[0]!], [`With ${DEEDS[d.partner]!.name}`, d.rent[1]!]] : [['Rent', d.rent[0]!], ['All three cities', d.rent[0]! * 2], ['1 house', d.rent[1]!], ['2 houses', d.rent[2]!], ['3 houses', d.rent[3]!], ['Hotel', d.rent[4]!]];
-  const step = q && q.houses ? q.houses + 1 : now === rows[1]![1] ? 1 : 0, src = pictures.value[`place:${i}`];
+export function DeedCard({ i }: { i: number }) {
+  const d = DEEDS[i]; if (!d) return null; const s = game.value, q = s?.deeds[i], now = s && q?.owner && !q.mortgaged ? rentOf(s, i) : -1, city = d.group >= 0;
+  const rows: [ComponentChildren, number][] = city ? [[t('rent'), d.rent[0]!], [t('doubleRent'), d.rent[0]! * 2], ...[1, 2, 3, 4].map((n): [ComponentChildren, number] => [<><Built n={n} /><span class="sr">{n === 4 ? t('hotel') : n === 1 ? t('house1') : t('houses', { n })}</span></>, d.rent[n]!])] : [[t('rent'), d.rent[0]!], [t('withPartner', { name: place(d.partner) }), d.rent[1]!]];
+  const step = q?.houses ? q.houses + 1 : now >= rows[1]![1] ? 1 : 0;
   return (
-    <article class={cx('deed', d.group < 0 && 'company', q?.mortgaged && 'held', cls)} style={headStyle(d)}>
-      <header>{src ? <img src={src} alt="" /> : null}<h3>{d.name}</h3><p>{d.line}</p></header>
-      <ul>{rows.map(([t, v], k) => <li key={t} class={now >= 0 && k === step ? 'cur' : ''}><span>{t}</span><b>{rupees(v)}</b></li>)}</ul>
-      <footer>{d.group < 0 ? <p>Belongs together with {DEEDS[d.partner]!.name}</p> : <p><span>One house</span><b>{rupees(d.house)}</b></p>}<p><span>Mortgage</span><b>{rupees(d.mortgage)}</b></p></footer>
-      {q?.mortgaged ? <span class="stamp">Mortgaged</span> : null}
+    <article class={cx('deed', !city && 'firm', q?.mortgaged && 'held')} style={headStyle(d)}>
+      <h3>{place(i)}</h3>
+      <ul>{rows.map(([w, v], k) => <li key={k} class={cx(now >= 0 && k === step && 'cur', !k && 'first')}><span>{w}</span><b>{rupees(v)}</b></li>)}</ul>
+      <footer>{city ? <><p><span>{t('housePrice')}</span><b>{rupees(d.house)}</b></p><p><span>{t('hotelPrice')}</span><b>{rupees(d.hotel)}</b></p></> : null}<p><span>{t('mortgageValue')}</span><b>{rupees(d.mortgage)}</b></p></footer>
+      {q?.mortgaged ? <span class="stamp">{t('mortgaged')}</span> : null}
     </article>
   );
 }
-const SPACE: Record<string, { icon: IconName; t: string; color: string }> = {
-  go: { icon: 'star', color: '#2f8f4e', t: `Walk past it or stop here: the bank gives you ${rupees(RULES.go)}.` }, chance: { icon: 'help', color: '#d9742a', t: 'The total of your dice decides what happens. Odd is good, even is bad.' }, community: { icon: 'people', color: '#1f7f86', t: 'The total of your dice decides what happens. Even is good, odd is bad.' },
-  income: { icon: 'bank', color: '#34506e', t: `Pay ${rupees(RULES.perSite)} for each city and company you own, at most ${rupees(RULES.taxMost)}.` }, wealth: { icon: 'coins', color: '#8a5a1c', t: `Pay ${rupees(RULES.perBuilding)} for each house and hotel you own, at most ${rupees(RULES.taxMost)}.` },
-  jail: { icon: 'bars', color: '#c96f1e', t: `Rest House: stop here by a throw and every player gives you ${rupees(RULES.rest)}. Who is sent to jail sits here too.` }, club: { icon: 'crown', color: '#b8343a', t: `A treat for everybody: give every other player ${rupees(RULES.club)}.` }, police: { icon: 'bars', color: '#22384f', t: 'Straight to jail. You do not pass GO and get no money.' },
+const M = rupees, SPACE: Record<string, [icon: string, color: string, text: Key, v?: Record<string, string>]> = {
+  go: ['salary', '#2f7fd0', 'spGo', { m: M(RULES.go) }], chance: ['question', '#e0281f', 'spFortune'], community: ['gift', '#2b5fe0', 'spFund'], income: ['bill', '#3b74ad', 'spIncome', { m: M(RULES.perSite), most: M(RULES.taxMost) }], wealth: ['bag', '#3b74ad', 'spWealth', { m: M(RULES.perBuilding), most: M(RULES.taxMost) }],
+  jail: ['jail', '#4d6077', 'spJail'], club: ['club', '#b9772b', 'spClub', { m: M(RULES.club) }], rest: ['rest', '#b9772b', 'spRest', { m: M(RULES.rest) }],
 };
-const SpaceCard = ({ i }: { i: number }) => { const q = SQUARES[i]!, x = SPACE[q.kind]!; return <article class="deed space" style={{ '--g': x.color, '--on': '#fff8ea' }}><header><Icon n={x.icon} /><h3>{q.kind === 'jail' ? 'Jail and Rest House' : q.name}</h3></header><p class="about">{x.t}</p></article>; };
-
+const SpaceCard = ({ i }: { i: number }) => { const [icon, color, text, v] = SPACE[SQUARES[i]!.kind]!; return <article class="space" style={{ '--g': color }}><Icon n={icon} /><p class="about">{t(text, v)}</p></article>; };
 /** Start an offer that already names one deed. */
-export function askFor(i: number) { const own = game.value!.deeds[i]!.owner; draft.value = { from: me.value, to: own, give: [], get: [i], cash: 0 }; openPanel('trade'); }
-/** Any space, also after a tap on the board. */
-export function DeedPanel() {
-  const ref = useRef<HTMLDivElement>(null), i = looked.value, d = DEEDS[i], s = game.value, q = s?.deeds[i]; useFocus(ref, i); if (i < 0) return null;
-  const at = s?.players.filter((p) => !p.out && p.at === i) ?? [], step = (by: number) => { snd('pick'); looked.value = (i + by + 40) % 40; act.look?.(looked.value); };
+function askFor(i: number) { const own = game.value!.deeds[i]!.owner; draft.value = { from: me.value, to: own, give: [], get: [i], cash: 0 }; closePanel(true); openPanel('trade'); }
+/** Any space, after a tap on the board. */
+export function DeedPanel({ s }: { s: GameState }) {
+  const ref = useRef<HTMLDivElement>(null), i = looked.value, d = DEEDS[i], q = s.deeds[i]; useFocus(ref, i); if (i < 0) return null; const at = s.players.filter((p) => !p.out && p.at === i);
   return (
-    <div class="sheet look" ref={ref} data-scope role="dialog" aria-label="Title deed">
-      <header class="phead"><Btn icon="left" label="Space before" bare onClick={() => step(-1)} /><span class="mid">Space {i}</span><Btn icon="right" label="Next space" bare onClick={() => step(1)} /><Btn icon="cross" label="Close" bare back onClick={() => closePanel()} /></header>
-      <div class="lookin">{d ? <DeedCard i={i} /> : <SpaceCard i={i} />}
-        <div class="side">
-          {d && s && q ? q.owner ? <p class="own"><Face id={q.owner} /><span>Belongs to <Who id={q.owner} />{q.houses ? <small>with {housesText(q.houses)}</small> : null}{q.mortgaged ? <small>No rent while it is mortgaged</small> : <small>Rent now {rupees(rentOf(s, i))}</small>}</span></p> : <p class="own free"><Icon n="bank" /><span><b>Free</b><small>The bank sells it for {rupees(d.price)}</small></span></p> : d ? <p class="own free"><span>Price <b>{rupees(d.price)}</b></span></p> : null}
-          {at.length ? <p class="here">Here now: {at.map((p) => <Face key={p.id} id={p.id} t={p.token} />)}</p> : null}
-          {q?.owner && mine.value.includes(q.owner) && q.owner === me.value ? <Btn skin="navy" icon="house" label="Build or sell" first onClick={() => { picked.value = i; whose.value = me.value; openPanel('mine'); }} /> : q?.owner && can.value.trade ? <Btn skin="navy" icon="trade" label="Offer a trade" first onClick={() => askFor(i)} /> : null}
-        </div></div>
-    </div>
+    <div class="over shut" onPointerDown={(e) => { if (e.target === e.currentTarget) closePanel(true); }}><Win title={d ? t('deed') : place(i)} label={place(i)} box={ref} scope cls={cx('deal', 'd-deed', !d && 'solo')} onClose={() => closePanel(true)}>
+      <div class="withdeed">{d ? <DeedCard i={i} /> : <SpaceCard i={i} />}
+        {d || at.length ? <div class="beside">
+          {d && q ? q.owner ? <div class="facts"><p class="belongs"><Face id={q.owner} /><span><Who id={q.owner} /></span></p>{q.houses ? <Built n={q.houses} /> : null}<p class="plain">{q.mortgaged ? t('noRent') : <Rich k="rentNow" v={{ m: <b>{rupees(rentOf(s, i))}</b> }} />}</p></div> : <div class="facts"><p class="bigprice"><small>{t('free')}</small><b>{rupees(d.price)}</b></p><p class="plain">{t('freeLine', { m: rupees(d.price) })}</p></div> : null}
+          {at.length ? <div class="here"><small>{t('hereNow')}</small><span>{at.map((p) => <Face key={p.id} id={p.id} tok={p.token} />)}</span></div> : null}
+          {q?.owner && q.owner !== me.value && can.value.trade ? <Btn skin="red" label={t('trade')} onClick={() => askFor(i)} /> : null}
+        </div> : null}</div>
+    </Win></div>
   );
 }
 
-/* ---------- my deeds ---------- */
-/** Whose deeds are open (0: ours) and which one is picked. */ export const whose = signal(0); export const picked = signal(-1);
+/* ---------- small deeds, and everything somebody owns ---------- */
 /** A small deed: coloured head, name, one line below. */
-export function Tile({ i, s, on, ghost, sub, onClick }: { i: number; s: GameState; on?: boolean; ghost?: boolean; sub?: string; onClick: () => void }) {
+export function Tile({ i, s, on, sub, onClick }: { i: number; s: GameState; on?: boolean; sub?: string; onClick: () => void }) {
   const d = DEEDS[i]!, q = s.deeds[i]!;
+  return <button type="button" class={cx('tile', on && 'on', q.mortgaged && 'held')} style={headStyle(d)} data-nav aria-pressed={on} onClick={() => { snd('pick'); onClick(); }}><i /><b>{place(i)}</b><span class="tsub">{q.houses ? <Built n={q.houses} /> : null}<em>{q.mortgaged ? t('mortgaged') : sub ?? rupees(rentOf(s, i))}</em></span>{on ? <span class="tick"><Icon n="check" /></span> : null}</button>;
+}
+/** Colour after colour, the companies last. */
+const order = (i: number) => { const g = DEEDS[i]!.group; return g < 0 ? GROUPS.length : g; };
+export const sorted = (l: readonly number[]) => [...l].sort((a, b) => order(a) - order(b) || a - b);
+/** Whose deeds are open. */ export const whose = signal(0);
+/** Everything one player owns. Every colour shows all three of its cities, the missing ones pale and with the one who has them: so one sees what to trade for. */
+export function OwnedPanel() {
+  const ref = useRef<HTMLDivElement>(null), s = game.value, id = whose.value || me.value; useFocus(ref, id); if (!s) return null; const p = playerOf(s, id), own = sorted(deedsOf(s, id)), firms = own.filter((i) => DEEDS[i]!.group < 0), look = (i: number) => { looked.value = i; openPanel('deed'); };
+  const sets = GROUPS.map((_, g) => [g, own.filter((i) => DEEDS[i]!.group === g)] as const).filter(([, l]) => l.length);
   return (
-    <button type="button" class={cx('tile', on && 'on', ghost && 'ghost', q.mortgaged && 'held')} style={{ ...headStyle(d), '--o': q.owner ? colorOf(q.owner) : '#cbb589' }} data-nav aria-pressed={on} aria-label={`${d.name}${q.mortgaged ? ', mortgaged' : ''}${q.houses ? `, ${housesText(q.houses)}` : ''}`} onClick={() => { snd('pick'); onClick(); }}>
-      <b>{d.name}</b><span>{q.houses ? <Built n={q.houses} /> : null}<i>{sub ?? (q.mortgaged ? 'Mortgaged' : ghost ? (q.owner ? nameOf(q.owner) : 'Bank') : rupees(rentOf(s, i)))}</i></span>
-    </button>
+    <Win title={id === me.value ? t('myDeeds') : who(id)} label={t('deedsOf', { name: who(id) })} box={ref} scope cls="sheet owned" onClose={() => closePanel(true)}
+      foot={id !== me.value && !p?.out && can.value.trade ? <Btn skin="red" label={t('tradeWith', { name: who(id) })} onClick={() => { draft.value = { from: me.value, to: id, give: [], get: [], cash: 0 }; closePanel(true); openPanel('trade'); }} /> : undefined}>
+      <nav class="faces">{s.players.map((q) => <button key={q.id} type="button" class={cx(q.id === id && 'on')} style={{ '--c': colorOf(q.id), '--o': inkOf(q.id) }} data-nav aria-pressed={q.id === id} onClick={() => { snd('click'); whose.value = q.id; }}><Face id={q.id} tok={q.token} /><span>{who(q.id)}</span></button>)}</nav>
+      <p class="cashbig"><Icon n="cash" /><b>{rupees(p?.cash ?? 0)}</b></p>
+      {sets.map(([g, l]) => { const full = l.length >= ENOUGH; return <div key={g} class={cx('set', full && 'full')} style={{ '--g': groupColor(g) }}><h4><i />{colorName(g)}<b>{l.length}/{ENOUGH}</b>{full ? <em><Icon n="check" />{t('complete')}</em> : null}</h4>
+        <div class="tiles">{cities(g).map((d) => { const o = s.deeds[d.i]!.owner; return o === id ? <Tile key={d.i} i={d.i} s={s} onClick={() => look(d.i)} /> : <button key={d.i} type="button" class="tile ghost" style={headStyle(d)} data-nav onClick={() => { snd('pick'); look(d.i); }}><i /><b>{place(d.i)}</b><span class="tsub"><em>{o ? <Who id={o} /> : t('free')}</em></span></button>; })}</div></div>; })}
+      {firms.length ? <div class="set" style={{ '--g': groupColor(-1) }}><h4><i />{t('companies')}<b>{firms.length}</b></h4><div class="tiles">{firms.map((i) => <Tile key={i} i={i} s={s} onClick={() => look(i)} />)}</div></div> : null}
+      {own.length ? null : <p class="none">{p?.out ? t('outMark') : id === me.value ? t('noDeeds') : t('theyNone', { name: who(id) })}</p>}
+    </Win>
   );
 }
-/** One thing that can be done with a deed, with its price and what it changes; or why not. */
-const Deal = ({ x, icon, label, sub, sign, onClick, skin, wait }: { x: Do; icon: IconName; label: string; sub: string; sign: 1 | -1; onClick: () => void; skin: 'green' | 'paper'; wait: boolean }) => (
-  <div class="deal1"><Btn skin={skin} icon={icon} label={label} sub={x.ok ? sub : x.why} off={!x.ok || wait} cls="wide" onClick={onClick}><span class={cx('sum', sign > 0 ? 'more' : 'less')}>{sign > 0 ? '+' : '−'}{rupees(x.cash)}</span></Btn></div>
-);
-function Manage({ i, s }: { i: number; s: GameState }) {
-  const d = DEEDS[i]!, q = s.deeds[i]!, c = can.value, by = (l: Do[]) => l.find((x) => x.deed === i), wait = !!showing.value, b = by(c.build), v = by(c.sell), m = by(c.mortgage), l = by(c.lift), now = rentOf(s, i), rent = (n: number) => `Rent ${rupees(now)} → ${rupees(rentOf(s, i, n))}`;
+
+/* ---------- build, sell, mortgage, redeem ---------- */
+type Kind = 'build' | 'sell' | 'mortgage' | 'redeem';
+export const noneText = (k: Kind) => t(`${k}None` as Key);
+/** A small window in the middle of the board: what to do, and one line for every own deed for which it makes sense. The same deeds shine on the board and can be tapped there.
+ *  While something is being shown the window steps aside. The ones that do not work now say why. */
+export function ListPanel() {
+  const ref = useRef<HTMLDivElement>(null), s = game.value, k = panel.value as Kind, c = can.value, wait = !!showing.value; useFocus(ref, k); if (!s) return null;
+  const all: Do[] = k === 'redeem' ? c.lift : c[k] ?? [], rows = [...all].sort((a, b) => +b.ok - +a.ok || order(a.deed) - order(b.deed) || a.deed - b.deed), plus = k === 'sell' || k === 'mortgage';
+  const go = (i: number) => play(k === 'redeem' ? { a: 'lift', deed: i } : { a: k, deed: i });
+  const line = (i: number) => { const now = rentOf(s, i), h = s.deeds[i]!.houses, then = k === 'build' ? rentOf(s, i, h + 1) : k === 'sell' ? rentOf(s, i, sellGain(s, i).houses) : k === 'redeem' ? rentOf(s, i, 0) : 0; return `${k === 'build' && h === 3 ? `${t('hotel')}: ` : ''}${t('rentStep', { a: rupees(now), b: rupees(then) })}`; };
   return (
-    <section class="manage" style={headStyle(d)} key={i}>
-      <header><h3>{d.name}</h3><Built n={q.houses} /><span>{q.mortgaged ? 'Mortgaged, no rent' : <>Rent now <b>{rupees(now)}</b></>}</span><Btn icon="eye" bare label="Show the card" onClick={() => { looked.value = i; act.look?.(i); openPanel('deed'); }} /></header>
-      <div class="deals">
-        {b && d.group >= 0 && q.houses < 4 && !q.mortgaged ? <Deal x={b} wait={wait} skin="green" icon="house" sign={-1} label={q.houses === 3 ? 'Build the hotel' : 'Build a house'} sub={rent(q.houses + 1)} onClick={() => play({ a: 'build', deed: i })} /> : null}
-        {v && q.houses ? <Deal x={v} wait={wait} skin="paper" icon="minus" sign={1} label={q.houses === 4 ? 'Give back the hotel' : 'Give back a house'} sub={rent(sellGain(s, i).houses)} onClick={() => play({ a: 'sell', deed: i })} /> : null}
-        {m && !q.mortgaged ? <Deal x={m} wait={wait} skin="paper" icon="bank" sign={1} label="Mortgage it" sub="No rent until you lift it" onClick={() => play({ a: 'mortgage', deed: i })} /> : null}
-        {l && q.mortgaged ? <Deal x={l} wait={wait} skin="green" icon="check" sign={-1} label="Lift the mortgage" sub={`Rent ${rupees(rentOf(s, i, 0))} again`} onClick={() => play({ a: 'lift', deed: i })} /> : null}
-      </div>
-    </section>
-  );
-}
-/** What belongs together: the three cities of a colour, the two companies of a pair. */
-export function setsOf(list: readonly number[]): { key: string; title: string; all: number[] }[] {
-  const out: { key: string; title: string; all: number[] }[] = [];
-  GROUPS.forEach((g, k) => { const all = cities(k).map((d) => d.i); if (all.some((i) => list.includes(i))) out.push({ key: g.id, title: g.name, all }); });
-  for (const i of list) { const d = DEEDS[i]!; if (d.group < 0 && (i < d.partner || !list.includes(d.partner))) out.push({ key: `c${i}`, title: 'Companies', all: [Math.min(i, d.partner), Math.max(i, d.partner)] }); }
-  return out;
-}
-export function MinePanel() {
-  const ref = useRef<HTMLDivElement>(null), s = game.value, id = whose.value || me.value, own = s ? deedsOf(s, id) : [], sel = own.includes(picked.value) ? picked.value : -1, ours = id === me.value && mine.value.includes(id); useFocus(ref, id);
-  useEffect(() => () => { whose.value = 0; }, []);
-  // On a big screen there is room to show the first one straight away; a phone keeps the space for the list.
-  useEffect(() => { if (sel < 0 && own.length && device.value !== 'touch') picked.value = own[0]!; }, [id]);
-  if (!s) return null; const p = playerOf(s, id), sets = setsOf(own);
-  return (
-    <div class="sheet minep" ref={ref} data-scope data-shut="m" role="dialog" aria-label="Deeds">
-      <header class="phead"><Head text={ours ? 'My deeds' : `Deeds of ${nameOf(id)}`} /><b class="cash">{rupees(p?.cash ?? 0)}</b><Btn icon="cross" label="Close" bare back onClick={() => closePanel(true)} /></header>
-      <nav class="whose" aria-label="Whose deeds">{s.players.map((q) => <button key={q.id} type="button" class={cx(q.id === id && 'on')} data-nav aria-pressed={q.id === id} aria-label={nameOf(q.id)} onClick={() => { snd('click'); whose.value = q.id; picked.value = -1; }}><Face id={q.id} t={q.token} /><span>{q.id === me.value ? 'Mine' : <Words t={nameOf(q.id)} />}</span></button>)}</nav>
-      <div class="scroll">
-        {sets.length ? <div class="sets">{sets.map((g) => <section key={g.key} class="set" style={{ '--g': groupColor(DEEDS[g.all[0]!]!.group) }}><h4>{g.title}<small>{g.all.filter((i) => own.includes(i)).length} of {g.all.length}</small></h4><div>{g.all.map((i) => <Tile key={i} i={i} s={s} ghost={!own.includes(i)} on={sel === i} onClick={() => { if (own.includes(i)) { picked.value = i; act.look?.(i); } else { looked.value = i; act.look?.(i); openPanel('deed'); } }} />)}</div></section>)}</div>
-          : <p class="none">{p?.out ? 'Out of the game.' : 'No deeds yet. Stop on a free city or company to buy it.'}</p>}
-      </div>
-      {sel >= 0 ? ours ? <Manage i={sel} s={s} /> : <section class="manage" style={headStyle(DEEDS[sel]!)}><header><h3>{DEEDS[sel]!.name}</h3><Built n={s.deeds[sel]!.houses} /><span>{s.deeds[sel]!.mortgaged ? 'Mortgaged' : <>Rent now <b>{rupees(rentOf(s, sel))}</b></>}</span></header><div class="deals"><Btn skin="paper" icon="eye" label="Show the card" onClick={() => { looked.value = sel; openPanel('deed'); }} />{can.value.trade ? <Btn skin="navy" icon="trade" label="Offer a trade" onClick={() => askFor(sel)} /> : null}</div></section>
-        : ours && own.length ? <p class="tip">Tap a deed to build, sell or mortgage.{myMove.value ? '' : ' You can do that in your own turn.'}</p> : null}
-    </div>
+    <div class={cx('over', 'mid', wait && 'aside')}><Win title={t(`${k}Head` as Key)} box={ref} scope shut={k[0]} cls={cx('lists', `l-${k}`)} foot={<Btn skin="red" label={t('close')} back onClick={() => closePanel(true)} />}>
+      <p class="plain">{t(`${k}Tip` as Key, { p: RULES.interest * 100 })}</p>
+      <div class="rows">{rows.length ? rows.map((x) => { const d = DEEDS[x.deed]!, h = s.deeds[x.deed]!.houses; return (
+        <button key={x.deed} type="button" class={cx('row1', !x.ok && 'pale')} style={headStyle(d)} data-nav disabled={!x.ok || wait} onClick={() => { snd('click'); go(x.deed); }}>
+          <i /><span class="rtext"><b>{place(x.deed)}{h ? <Built n={h} /> : null}</b><small>{x.ok ? line(x.deed) : why(x.why)}</small></span><strong class={cx('sum', plus && 'enough')}>{plus ? '+' : '−'}{rupees(x.cash)}</strong></button>); }) : <p class="none">{noneText(k)}</p>}</div>
+      {k === 'build' || k === 'sell' ? <p class="stock"><Icon n="house" />{s.houses}<Icon n="hotel" />{s.hotels}<span>{t('bankHas', { h: s.houses, k: s.hotels })}</span></p> : null}
+    </Win></div>
   );
 }

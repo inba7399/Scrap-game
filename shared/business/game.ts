@@ -1,7 +1,8 @@
-/** Indian Business: the only place that decides the rules (numbered in docs/business.md).
+/** Business Game: the only place that decides the rules (numbered in docs/business.md).
  *  First half: questions about a GameState, for the screens and the bots. Second half: the game itself, one action at a time. */
-import { CLUB, DEEDS, JAIL, RULES, SQUARES, cities } from './board.ts';
+import { DEEDS, ENOUGH, JAIL, RULES, SIZE, SQUARES, cities } from './board.ts';
 import { CHANCE, COMMUNITY, type Card } from './cards.ts';
+import { say } from './sentences.ts';
 import { GROUPS, type Action, type Deed, type DeedState, type GameEvent, type GameState, type Offer, type PlayerState, type Setup, type Step, type Todo, type Why } from './types.ts';
 
 export interface Do { deed: number; ok: boolean; /** What it costs or brings. */ cash: number; /** '' when ok, otherwise one short sentence for the player. */ why: string }
@@ -16,8 +17,10 @@ export interface Can {
 const player = (s: GameState, id: number) => s.players.find((p) => p.id === id);
 const deedOf = (s: GameState, i: number): [Deed, DeedState] | null => { if (!Number.isInteger(i)) return null; const d = DEEDS[i], q = s.deeds[i]; return d && q ? [d, q] : null; };
 /** Squares of all deeds of a player, 0: of the bank. */
-export function deedsOf(s: GameState, id: number): number[] { const l: number[] = []; for (let i = 0; i < 40; i++) if (s.deeds[i]?.owner === id) l.push(i); return l; }
-export const ownsAll = (s: GameState, group: number, id = s.deeds[cities(group)[0]!.i]!.owner) => id > 0 && cities(group).every((d) => s.deeds[d.i]!.owner === id);
+export function deedsOf(s: GameState, id: number): number[] { const l: number[] = []; for (let i = 0; i < SIZE; i++) if (s.deeds[i]?.owner === id) l.push(i); return l; }
+/** How many cities of a colour this player has. */
+export function holds(s: GameState, group: number, id: number): number { let n = 0; if (id) for (const d of cities(group)) if (s.deeds[d.i]!.owner === id) n++; return n; }
+/** All of them: double rent, houses and hotels (rules 7 and 8). */ export const complete = (s: GameState, group: number, id: number) => holds(s, group, id) >= ENOUGH;
 /** What the buildings on a city have cost: a hotel stands for three houses and the price of the hotel. */
 export const builtCost = (d: Deed, houses: number) => (houses === 4 ? 3 * d.house + d.hotel : houses * d.house);
 /** A deed as rule 19 counts it: the printed price, half of it when mortgaged, and the buildings at cost. */
@@ -29,7 +32,7 @@ export const raise = (s: GameState, id: number) => deedsOf(s, id).reduce((n, i) 
 export function rentOf(s: GameState, i: number, houses?: number): number {
   const f = deedOf(s, i); if (!f) return 0;
   const [d, q] = f; if (q.mortgaged && houses === undefined) return 0;
-  const h = houses ?? q.houses, all = d.group < 0 ? q.owner > 0 && s.deeds[d.partner]!.owner === q.owner : ownsAll(s, d.group, q.owner);
+  const h = houses ?? q.houses, all = d.group < 0 ? q.owner > 0 && s.deeds[d.partner]!.owner === q.owner : complete(s, d.group, q.owner);
   const rent = d.group < 0 ? d.rent[all ? 1 : 0]! : h > 0 ? d.rent[h]! : d.rent[0]! * (all ? 2 : 1);
   return player(s, q.owner)?.jailed ? rent / 2 : rent;
 }
@@ -44,52 +47,52 @@ export function sellGain(s: GameState, i: number): { cash: number; houses: numbe
 
 // Why something does not work with this deed, whoever's turn it is; '' = it works.
 const mine = (s: GameState, id: number, i: number) => { const f = deedOf(s, i); return f && f[1].owner === id ? f : null; };
-const NOT_YOURS = 'This deed is not yours.', short = (p: PlayerState, cost: number) => (p.cash < cost ? `You need ${rs(cost - p.cash)} more.` : '');
+const NOT_YOURS = say('notYours'), short = (p: PlayerState, cost: number) => (p.cash < cost ? say('more', { amount: rs(cost - p.cash) }) : '');
 function noBuild(s: GameState, p: PlayerState, i: number): string {
   const f = mine(s, p.id, i); if (!f) return NOT_YOURS;
-  const [d, q] = f; if (d.group < 0) return 'Nothing is built on a company.';
-  if (q.houses === 4) return 'There is a hotel already.';
+  const [d, q] = f; if (d.group < 0) return say('company');
+  if (q.houses === 4) return say('hotelThere');
   const own = cities(d.group).filter((c) => s.deeds[c.i]!.owner === p.id), color = GROUPS[d.group]!.name.toLowerCase(), pawned = own.find((c) => s.deeds[c.i]!.mortgaged);
-  if (own.length < 3 && (q.houses === 3 || !((s.begun?.[d.group] ?? 0) >> p.id & 1))) return q.houses === 3 ? `A hotel needs all three ${color} cities.` : `You need all three ${color} cities.`;
-  if (pawned) return `Lift the mortgage on ${pawned.name} first.`;
-  const low = own.find((c) => s.deeds[c.i]!.houses < q.houses); if (low) return `Build evenly: ${low.name} is next.`;
-  if (q.houses === 3 ? !s.hotels : !s.houses) return `The bank has no ${q.houses === 3 ? 'hotel' : 'house'} left. Wait until one comes back.`;
+  if (own.length < ENOUGH) return q.houses === 3 ? say('hotelThree', { color }) : say('three', { color });
+  if (pawned) return say('pawned', { deed: pawned.name });
+  const low = own.find((c) => s.deeds[c.i]!.houses < q.houses); if (low) return say('buildEvenly', { deed: low.name });
+  if (q.houses === 3 ? !s.hotels : !s.houses) return say(q.houses === 3 ? 'noHotel' : 'noHouse');
   return short(p, q.houses === 3 ? d.hotel : d.house);
 }
 function noSell(s: GameState, p: PlayerState, i: number): string {
   const f = mine(s, p.id, i); if (!f) return NOT_YOURS;
-  if (!f[1].houses) return 'There is no building here.';
+  if (!f[1].houses) return say('bare');
   const high = cities(f[0].group).find((c) => s.deeds[c.i]!.owner === p.id && s.deeds[c.i]!.houses > f[1].houses);
-  return high ? `Give back evenly: ${high.name} is next.` : '';
+  return high ? say('sellEvenly', { deed: high.name }) : '';
 }
-const noMortgage = (s: GameState, p: PlayerState, i: number) => { const f = mine(s, p.id, i); return !f ? NOT_YOURS : f[1].mortgaged ? 'It is mortgaged already.' : f[1].houses ? 'Give back the buildings first.' : ''; };
-const noLift = (s: GameState, p: PlayerState, i: number) => { const f = mine(s, p.id, i); return !f ? NOT_YOURS : !f[1].mortgaged ? 'It is not mortgaged.' : short(p, liftCost(s, i)); };
+const noMortgage = (s: GameState, p: PlayerState, i: number) => { const f = mine(s, p.id, i); return !f ? NOT_YOURS : f[1].mortgaged ? say('mortgaged') : f[1].houses ? say('buildingsFirst') : ''; };
+const noLift = (s: GameState, p: PlayerState, i: number) => { const f = mine(s, p.id, i); return !f ? NOT_YOURS : !f[1].mortgaged ? say('notMortgaged') : short(p, liftCost(s, i)); };
 
 // Is it the moment for it? '' = yes.
-const WAIT = 'Wait for your turn.', DEBT = 'Pay your debt first.', LATER = 'Not now.';
-const turnOf = (s: GameState, id: number) => (s.phase === 'over' ? 'The game is over.' : s.offer?.from === id ? 'Wait for the answer, or take your offer back.' : s.asked !== id ? WAIT : s.offer ? 'Answer the offer first.' : '');
+const WAIT = say('wait'), DEBT = say('debtFirst'), LATER = say('notNow');
+const turnOf = (s: GameState, id: number) => (s.phase === 'over' ? say('over') : s.offer?.from === id ? say('waitAnswer') : s.asked !== id ? WAIT : s.offer ? say('answerFirst') : '');
 /** Building and lifting: before throwing or before ending the turn. */
-const calm = (s: GameState, id: number) => turnOf(s, id) || (s.phase === 'roll' || s.phase === 'end' ? '' : s.phase === 'debt' ? DEBT : s.phase === 'buy' ? 'Decide about this deed first.' : LATER);
+const calm = (s: GameState, id: number) => turnOf(s, id) || (s.phase === 'roll' || s.phase === 'end' ? '' : s.phase === 'debt' ? DEBT : s.phase === 'buy' ? say('decideFirst') : LATER);
 /** Selling, mortgaging and trading raise money, so they also work while buying and in debt. */
 const raising = (s: GameState, id: number) => turnOf(s, id) || (s.phase === 'order' || s.phase === 'auction' ? LATER : '');
 const MOST_OFFERS = 5;
-const noTrade = (s: GameState, id: number) => raising(s, id) || ((s.offers ?? 0) >= MOST_OFFERS ? 'That is enough offers for one turn.' : '');
+const noTrade = (s: GameState, id: number) => raising(s, id) || ((s.offers ?? 0) >= MOST_OFFERS ? say('enoughOffers') : '');
 
 /** '' = the offer may be made (or, when it is on the table, still be taken). */
 export function checkOffer(s: GameState, o: Offer): string {
   return (s.offer ? '' : noTrade(s, o?.from)) || inOffer(s, o);
 }
 function inOffer(s: GameState, o: Offer): string {
-  if (!o || !Array.isArray(o.give) || !Array.isArray(o.get) || !Number.isSafeInteger(o.cash) || o.give.length + o.get.length > 30) return 'This offer makes no sense.';
+  if (!o || !Array.isArray(o.give) || !Array.isArray(o.get) || !Number.isSafeInteger(o.cash) || o.give.length + o.get.length > 30) return say('noSense');
   const from = player(s, o.from), to = player(s, o.to);
-  if (!from || !to || from === to || from.out || to.out) return 'Choose another player.';
-  if (!o.give.length && !o.get.length) return 'Choose at least one deed.';
-  if (new Set([...o.give, ...o.get]).size !== o.give.length + o.get.length) return 'This offer makes no sense.';
-  if (o.give.some((i) => !mine(s, from.id, i))) return 'You can only give what is yours.';
-  if (o.get.some((i) => !mine(s, to.id, i))) return 'The other player does not own that.';
+  if (!from || !to || from === to || from.out || to.out) return say('otherPlayer');
+  if (!o.give.length && !o.get.length) return say('oneDeed');
+  if (new Set([...o.give, ...o.get]).size !== o.give.length + o.get.length) return say('noSense');
+  if (o.give.some((i) => !mine(s, from.id, i))) return say('giveYours');
+  if (o.get.some((i) => !mine(s, to.id, i))) return say('notTheirs');
   const tax = (list: number[]) => list.reduce((n, i) => n + (s.deeds[i]!.mortgaged ? interest(i) : 0), 0);
-  if (from.cash - o.cash - tax(o.get) < 0) return o.cash > from.cash ? 'You do not have that much money.' : 'You could not pay the bank 10% for the mortgaged deeds.';
-  if (to.cash + o.cash - tax(o.give) < 0) return -o.cash > to.cash ? 'The other player does not have that much money.' : 'The other player could not pay the bank 10% for the mortgaged deeds.';
+  if (from.cash - o.cash - tax(o.get) < 0) return o.cash > from.cash ? say('notThatMuch') : say('tenPercent');
+  if (to.cash + o.cash - tax(o.give) < 0) return -o.cash > to.cash ? say('theyPoor') : say('theirTenPercent');
   return '';
 }
 /** Lowest bid that counts now. */ const lowBid = (s: GameState) => (s.auction?.by ? s.auction.bid : 0) + RULES.minBid;
@@ -99,7 +102,7 @@ export const offerKey = (o: Offer) => `${o.from}-${o.to}:${[...o.give].sort((a, 
 /** Everything this player may do now. */
 export function can(s: GameState, id: number): Can {
   const p = player(s, id), no: Can = { throw: false, fine: false, buy: false, pass: false, fold: false, end: false, giveup: false, answer: false, withdraw: false, trade: false, bid: null, build: [], sell: [], mortgage: [], lift: [], why: '' };
-  if (!p || p.out) return { ...no, why: p ? 'You are out of this game.' : 'You do not sit at this table.' };
+  if (!p || p.out) return { ...no, why: p ? say('out') : say('noSeat') };
   const wait = turnOf(s, id), on = !wait, own = deedsOf(s, id), later = calm(s, id), money = raising(s, id), d = DEEDS[p.at], cost = d?.price ?? 0;
   const list = (when: string, fits: (d: Deed, q: DeedState) => boolean, why: (s: GameState, p: PlayerState, i: number) => string, cash: (d: Deed, q: DeedState) => number): Do[] =>
     own.flatMap((i) => { const [c, q] = deedOf(s, i)!; if (!fits(c, q)) return []; const w = why(s, p, i) || when; return [{ deed: i, ok: !w, cash: cash(c, q), why: w }]; });
@@ -110,40 +113,40 @@ export function can(s: GameState, id: number): Can {
     trade: !noTrade(s, id) && s.players.some((q) => q !== p && !q.out && (own.length || deedsOf(s, q.id).length)), bid: bids ? { min: low, max: p.cash } : null,
     build: list(later, (c, q) => c.group >= 0 && q.houses < 4, noBuild, (c, q) => (q.houses === 3 ? c.hotel : c.house)), sell: list(money, (_, q) => q.houses > 0, noSell, (c) => sellGain(s, c.i).cash),
     mortgage: list(money, (_, q) => !q.mortgaged, noMortgage, (c) => c.mortgage), lift: list(later, (_, q) => q.mortgaged, noLift, (c) => liftCost(s, c.i)),
-    why: wait || (s.phase === 'buy' && p.cash < cost ? `You need ${rs(cost - p.cash)} more to buy ${d!.name}.` : s.phase === 'debt' && s.debt ? `You owe ${rs(s.debt.amount)} and still need ${rs(s.debt.amount - p.cash)}.` : s.phase === 'roll' && freed && p.cash < RULES.fine ? `The way out costs ${rs(RULES.fine)}.` : ''),
+    why: wait || (s.phase === 'buy' && p.cash < cost ? say('moreToBuy', { amount: rs(cost - p.cash), deed: d!.name }) : s.phase === 'debt' && s.debt ? say('owe', { amount: rs(s.debt.amount), missing: rs(s.debt.amount - p.cash) }) : s.phase === 'roll' && freed && p.cash < RULES.fine ? say('wayOut', { amount: rs(RULES.fine) }) : ''),
   };
 }
 /** Why this action is not allowed, '' = it is. Trusts nothing about it. */
 export function refuse(s: GameState, id: number, a: Action): string {
-  const p = player(s, id); if (!p) return 'You do not sit at this table.';
-  if (p.out) return 'You are out of this game.';
-  if (!a || typeof a !== 'object') return 'That is not a move.';
-  if (a.a === 'withdraw') return s.offer?.from === id ? '' : 'You have made no offer.';
-  if (a.a === 'answer') return !s.offer || s.offer.to !== id ? 'Nobody has made you an offer.' : typeof a.yes === 'boolean' ? '' : 'That is not a move.';
+  const p = player(s, id); if (!p) return say('noSeat');
+  if (p.out) return say('out');
+  if (!a || typeof a !== 'object') return say('noMove');
+  if (a.a === 'withdraw') return s.offer?.from === id ? '' : say('noOffer');
+  if (a.a === 'answer') return !s.offer || s.offer.to !== id ? say('noOfferToYou') : typeof a.yes === 'boolean' ? '' : say('noMove');
   const wait = turnOf(s, id); if (wait) return wait;
   const c = () => can(s, id), now = s.phase === 'debt' ? DEBT : LATER;
   switch (a.a) {
-    case 'throw': return s.phase === 'order' || s.phase === 'roll' ? '' : s.phase === 'buy' ? 'Decide about this deed first.' : now;
-    case 'fine': return s.phase !== 'roll' || !p.jailed ? 'You are not in jail.' : s.tries < RULES.tries ? 'You can only pay before you throw.' : short(p, RULES.fine);
-    case 'buy': return s.phase === 'buy' ? short(p, DEEDS[p.at]!.price) : 'There is nothing to buy now.';
-    case 'pass': return s.phase === 'buy' ? '' : 'There is nothing to buy now.';
-    case 'bid': { if (s.phase !== 'auction') return 'There is no auction now.'; const b = c().bid; return !Number.isSafeInteger(a.to) ? 'That is not a bid.' : !b ? 'You do not have enough money.' : a.to < b.min ? `Bid at least ${rs(b.min)}.` : a.to > b.max ? 'You do not have that much money.' : ''; }
-    case 'fold': return s.phase === 'auction' ? '' : 'There is no auction now.';
+    case 'throw': return s.phase === 'order' || s.phase === 'roll' ? '' : s.phase === 'buy' ? say('decideFirst') : now;
+    case 'fine': return s.phase !== 'roll' || !p.jailed ? say('notJailed') : s.tries < RULES.tries ? say('payBefore') : short(p, RULES.fine);
+    case 'buy': return s.phase === 'buy' ? short(p, DEEDS[p.at]!.price) : say('nothingToBuy');
+    case 'pass': return s.phase === 'buy' ? '' : say('nothingToBuy');
+    case 'bid': { if (s.phase !== 'auction') return say('noAuction'); const b = c().bid; return !Number.isSafeInteger(a.to) ? say('noBid') : !b ? say('poor') : a.to < b.min ? say('bidLeast', { amount: rs(b.min) }) : a.to > b.max ? say('notThatMuch') : ''; }
+    case 'fold': return s.phase === 'auction' ? '' : say('noAuction');
     case 'build': return calm(s, id) || noBuild(s, p, a.deed);
     case 'lift': return calm(s, id) || noLift(s, p, a.deed);
     case 'sell': return raising(s, id) || noSell(s, p, a.deed);
     case 'mortgage': return raising(s, id) || noMortgage(s, p, a.deed);
-    case 'offer': return !a.offer || a.offer.from !== id ? 'This offer makes no sense.' : checkOffer(s, a.offer);
+    case 'offer': return !a.offer || a.offer.from !== id ? say('noSense') : checkOffer(s, a.offer);
     case 'giveup': return c().giveup ? '' : LATER;
-    case 'end': return s.phase === 'end' ? '' : s.phase === 'roll' ? 'Throw the dice first.' : now;
-    default: return 'That is not a move.';
+    case 'end': return s.phase === 'end' ? '' : s.phase === 'roll' ? say('throwFirst') : now;
+    default: return say('noMove');
   }
 }
 
 const keep = (o: Offer): Offer => ({ from: o.from, to: o.to, give: [...o.give], get: [...o.get], cash: o.cash });
 export function copy(s: GameState): GameState {
   return { ...s, dice: [s.dice[0], s.dice[1]], players: s.players.map((p) => ({ ...p })), deeds: s.deeds.map((q) => q && { ...q }), order: { ...s.order }, auction: s.auction && { ...s.auction, in: [...s.auction.in] }, debt: s.debt && { ...s.debt },
-    offer: s.offer && keep(s.offer), result: s.result.map((r) => ({ ...r })), todo: (s.todo ?? []).map((t) => ({ ...t })), begun: [...(s.begun ?? GROUPS.map(() => 0))], refused: [...(s.refused ?? [])], offers: s.offers ?? 0 };
+    offer: s.offer && keep(s.offer), result: s.result.map((r) => ({ ...r })), todo: (s.todo ?? []).map((t) => ({ ...t })), refused: [...(s.refused ?? [])], offers: s.offers ?? 0 };
 }
 
 export class Business {
@@ -154,7 +157,7 @@ export class Business {
     const s: GameState = {
       phase: 'order', turn: setup.players[0]!.id, asked: setup.players[0]!.id, round: 0, dice: [1, 1], doubles: 0, again: false, tries: 0,
       players: setup.players.map((p) => ({ id: p.id, token: p.token, cash: setup.cash, at: 0, jailed: false, jailTurns: 0, out: 0 })), deeds: DEEDS.map((d) => d && { owner: 0, houses: 0, mortgaged: false, paid: 0 }),
-      houses: RULES.houses, hotels: RULES.hotels, order: {}, auction: null, debt: null, offer: null, left: setup.minutes > 0 ? setup.minutes * 60_000 : -1, result: [], todo: [], begun: GROUPS.map(() => 0), offers: 0, refused: [],
+      houses: RULES.houses, hotels: RULES.hotels, order: {}, auction: null, debt: null, offer: null, left: setup.minutes > 0 ? setup.minutes * 60_000 : -1, result: [], todo: [], offers: 0, refused: [],
     };
     this.state = s;
     if (setup.minutes > 0) { // rule 19: two deeds for everybody, dealt round the table and paid at once
@@ -210,7 +213,7 @@ export class Business {
       case 'build': {
         const [d, q] = deedOf(s, a.deed)!, hotel = q.houses === 3; this.hand(p.id, 0, hotel ? d.hotel : d.house, hotel ? 'hotel' : 'house', d.i);
         q.houses++; if (hotel) { s.hotels--; s.houses += 3; } else s.houses--;
-        s.begun![d.group]! |= 1 << p.id; return this.emit({ k: 'build', id: p.id, deed: d.i, houses: q.houses });
+        return this.emit({ k: 'build', id: p.id, deed: d.i, houses: q.houses });
       }
       case 'sell': {
         const q = s.deeds[a.deed]!, g = sellGain(s, a.deed); if (q.houses === 4) { s.hotels++; s.houses -= g.houses; } else s.houses++;
@@ -271,25 +274,25 @@ export class Business {
     s.todo!.push({ t: 'rest' });
     if (s.doubles === 3) return this.jail(p);
     if (jail) this.free(p, 'doubles');
-    this.go(p, (p.at + a + b) % 40, false);
+    this.go(p, (p.at + a + b) % SIZE, false);
   }
-  /** Forwards to that space, on foot or carried by a card, with the money for GO. */
+  /** Forwards to that space, on foot or carried by a card, with the salary if the way leads over it. */
   private go(p: PlayerState, to: number, straight: boolean) {
-    const from = p.at; p.at = to; this.emit({ k: 'move', id: p.id, from, to, steps: (to - from + 40) % 40, straight });
+    const from = p.at; p.at = to; this.emit({ k: 'move', id: p.id, from, to, steps: (to - from + SIZE) % SIZE, straight });
     if (to < from) this.hand(0, p.id, RULES.go, 'go'); this.first(straight ? { t: 'stop', carried: true } : { t: 'stop' });
   }
   private jail(p: PlayerState) {
-    const s = this.state, from = p.at; p.at = JAIL; s.again = false; s.doubles = 0; this.emit({ k: 'move', id: p.id, from, to: JAIL, steps: (JAIL - from + 40) % 40, straight: true });
+    const s = this.state, from = p.at; p.at = JAIL; s.again = false; s.doubles = 0; if (from !== JAIL) this.emit({ k: 'move', id: p.id, from, to: JAIL, steps: (JAIL - from + SIZE) % SIZE, straight: true });
     p.jailed = true; p.jailTurns = 0; this.emit({ k: 'jail', id: p.id });
   }
   private free(p: PlayerState, how: 'doubles' | 'fine' | 'time') { p.jailed = false; p.jailTurns = 0; this.state.tries = 0; this.emit({ k: 'free', id: p.id, how }); }
   /** The player on turn stands here now. carried: by a card. The rule book: the bank sells only to those who arrive by the throw of dice. */
   private stop(p: PlayerState, carried: boolean) {
     const s = this.state, all = this.round(p.id).slice(0, -1), kind = SQUARES[p.at]!.kind, own = deedsOf(s, p.id);
-    if (kind === 'police') return this.jail(p);
+    if (kind === 'jail') return this.jail(p); // rule 13: the corner itself, walking past it does nothing
     if (kind === 'chance' || kind === 'community') { const n = s.dice[0] + s.dice[1] - 2; this.emit({ k: 'card', id: p.id, deck: kind, n }); return this.card(p, (kind === 'chance' ? CHANCE : COMMUNITY)[n]!, kind); }
-    if (p.at === CLUB) return this.first(...all.map((q): Todo => ({ t: 'pay', from: p.id, to: q.id, amount: RULES.club, why: 'club' })));
-    if (p.at === JAIL) return this.first(...all.map((q): Todo => ({ t: 'pay', from: q.id, to: p.id, amount: RULES.rest, why: 'rest' })));
+    if (kind === 'club') return this.first(...all.map((q): Todo => ({ t: 'pay', from: p.id, to: q.id, amount: RULES.club, why: 'club' })));
+    if (kind === 'rest') return this.first(...all.map((q): Todo => ({ t: 'pay', from: q.id, to: p.id, amount: RULES.rest, why: 'rest' })));
     if (kind === 'income') return this.owe(p.id, 0, Math.min(RULES.taxMost, own.length * RULES.perSite), 'income');
     if (kind === 'wealth') return this.owe(p.id, 0, Math.min(RULES.taxMost, own.reduce((n, i) => n + (s.deeds[i]!.houses % 4 || +!!s.deeds[i]!.houses), 0) * RULES.perBuilding), 'wealth');
     const q = s.deeds[p.at]; if (!q || q.owner === p.id) return;

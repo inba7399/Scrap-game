@@ -23,14 +23,16 @@ export const LOCK = 32, DEAD = 1.5;
 export function steerOf(deg: number, sense: number): number { const x = clamp((Math.abs(deg) - DEAD) / (LOCK / clamp(sense, 0.3, 3) - DEAD), 0, 1); return Math.sign(deg) * x ** 1.25 || 0; }
 
 /* ---------- the sensor ---------- */
-/** off: not asked for yet. ask: an iPhone needs a tap first. wait: no numbers yet. */
+/** off: not asked for yet. ask: no numbers yet, and this browser wants a tap before it gives any. wait: no numbers yet. */
 export type TiltState = 'off' | 'ask' | 'wait' | 'on' | 'refused' | 'missing' | 'insecure';
 type Asks = { requestPermission?: () => Promise<string> };
 export const tiltState = signal<TiltState>('off');
 /** What really steers on this phone: without a working sensor the stick takes over by itself. */
 export const steering = computed(() => (settings.value.steering === 'tilt' && !['on', 'wait'].includes(tiltState.value) ? 'stick' : settings.value.steering));
-/** One sentence for the player, or nothing. */
-export const tiltNote = computed(() => (settings.value.steering !== 'tilt' ? '' : ({ off: '', ask: '', wait: '', on: '', refused: 'Your phone did not allow the motion sensor, so you steer with the stick.', missing: 'This device has no motion sensor, so you steer with the stick.', insecure: 'Tilt steering needs a secure page (https). Here you steer with the stick.' })[tiltState.value]));
+/** Where the switch is. Brave keeps it off for every page, other browsers only if somebody said no once. */
+const HOW = () => (iphone() ? 'Close this tab, open the page again and choose Allow.' : 'Tap the sign beside the address, then Permissions or Site settings, allow Motion sensors and load the page again.');
+/** What to tell the player, or nothing. */
+export const tiltNote = computed(() => (settings.value.steering !== 'tilt' ? '' : ({ off: '', ask: '', wait: '', on: '', refused: `The motion sensor is switched off for this page, so you steer with the stick. ${HOW()}`, missing: `No signal from the motion sensor, so you steer with the stick. ${HOW()}`, insecure: 'Tilt steering needs a secure page (https). Here you steer with the stick.' })[tiltState.value]));
 /** -1..1, and the turn in degrees against the neutral position for the gauge. */
 export const tilt = { value: 0, angle: 0 };
 
@@ -53,32 +55,31 @@ function take(up: Up, slow: number) {
 function onAngles(e: DeviceOrientationEvent) { if (e.beta === null || e.gamma === null || (!e.beta && !e.gamma)) return; seenAngles = performance.now(); take(upFromAngles(e.beta, e.gamma), 0.022); }
 /** Only when the other event brings nothing: this one feels every shake, so it is smoothed a little more. */
 function onMotion(e: DeviceMotionEvent) { if (performance.now() - seenAngles < 500) return; const g = e.accelerationIncludingGravity; if (!g || g.x === null || g.y === null || g.z === null) return; const u = upFromGravity(g.x, g.y, g.z, iphone()); if (u) take(u, 0.045); }
-function listen() {
+/** Numbers that come are the best answer: take() then says 'on', whatever was the state before. */
+function listen(state: 'ask' | 'wait') {
   if (!listening) { listening = true; addEventListener('deviceorientation', onAngles); addEventListener('devicemotion', onMotion); }
-  tiltState.value = 'wait'; clearTimeout(timer); timer = window.setTimeout(() => { if (tiltState.value === 'wait') tiltState.value = 'missing'; }, 2500);
+  tiltState.value = state; clearTimeout(timer); if (state === 'wait') timer = window.setTimeout(() => { if (tiltState.value === 'wait') tiltState.value = 'missing'; }, 2500);
 }
-const OK = 'pp-tilt';
-/** Call at the start on phones, and when somebody chooses tilt. Never asks the player anything. */
+let asking = false, tapped = false;
+/** Call at the start on phones, and when somebody chooses tilt. */
 export function startTilt() {
   if (tiltState.value === 'on' || tiltState.value === 'wait') return;
-  const [o, m] = events();
   if (!isSecureContext) { tiltState.value = 'insecure'; return; }
-  if (!o && !m) { tiltState.value = 'missing'; return; }
-  if (!o?.requestPermission && !m?.requestPermission) { listen(); return; }
-  tiltState.value = 'ask';
-  // An iPhone forgets the answer with every visit. Who said yes before gets asked with the first tap, wherever it is.
-  if (stored() === '1') addEventListener('click', () => { if (tiltState.value === 'ask' && settings.value.steering === 'tilt') void askTilt(); }, { once: true, capture: true });
+  if (!events().some(Boolean)) { tiltState.value = 'missing'; return; }
+  // Having the question does not mean that it must be asked: Chrome has it too since 2026 and gives the numbers without it. So listen in any case.
+  if (!events().some((e) => e?.requestPermission)) { listen('wait'); return; }
+  listen('ask');
+  // iPhones give nothing before a tap. Any tap will do, nobody has to find a button for it. Before everything else, because going to full screen uses the tap up.
+  if (!tapped) { tapped = true; addEventListener('click', () => { if (tiltState.value === 'ask' && settings.value.steering === 'tilt') void askTilt(); }, true); }
 }
-const stored = () => { try { return localStorage.getItem(OK); } catch { return null; } };
 /** Must run inside a tap: only then an iPhone shows its question. */
 export async function askTilt(): Promise<boolean> {
-  if (!isSecureContext || !events().some(Boolean)) { startTilt(); return false; }
+  if (!isSecureContext || !events().some(Boolean)) { startTilt(); return false; } if (asking) return false; asking = true;
   try {
-    const said = await Promise.all(events().map((e) => e?.requestPermission?.() ?? 'granted'));
-    if (said.some((s) => s !== 'granted')) { tiltState.value = 'refused'; try { localStorage.removeItem(OK); } catch { /* private mode */ } return false; }
-    try { localStorage.setItem(OK, '1'); } catch { /* private mode */ }
-    if (tiltState.value !== 'on') listen(); return true;
-  } catch { tiltState.value = 'refused'; return false; }
+    const said = await Promise.all(events().map((e) => e?.requestPermission?.())), ok = said.every((q) => q === undefined) || said.includes('granted');
+    if ((tiltState.value as TiltState) === 'on') return true; if (ok) listen('wait'); else tiltState.value = 'refused'; return ok;
+  } catch { if (tiltState.value !== 'on') tiltState.value = 'ask'; return false; } // it did not count as a tap: the next one will
+  finally { asking = false; }
 }
 /** "This is straight ahead": the way the phone is held right now. */
 export function centreTilt() { zero = clamp(raw, -30, 30); hold = -1; smooth = 0; tilt.angle = tilt.value = 0; }

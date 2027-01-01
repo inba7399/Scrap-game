@@ -1,4 +1,4 @@
-/** The computer players of Indian Business: always allowed, quick, never stuck, fair, and better the higher the level. */
+/** The computer players of the Business Game: always allowed, quick, never stuck, fair, and better the higher the level. */
 import { describe, expect, it } from 'vitest';
 import { think, type Level } from '../shared/business/bot.ts';
 import { DEEDS, JAIL, cities } from '../shared/business/board.ts';
@@ -6,8 +6,9 @@ import { Business, can, deedsOf, offerKey, refuse } from '../shared/business/gam
 import type { Action, GameState, Offer, Step } from '../shared/business/types.ts';
 import { Rng } from '../shared/rng.ts';
 
+/** Money at the start. */ const M = 35_000;
 interface Game { b: Business; order: Level[]; r: Rng }
-const game = (seed: number, order: Level[], minutes = 0): Game => { const r = new Rng(seed); return { r, order, b: new Business({ players: order.map((_, i) => ({ id: i + 1, token: i })), cash: 30_000, minutes }, () => r.next()) }; };
+const game = (seed: number, order: Level[], minutes = 0): Game => { const r = new Rng(seed); return { r, order, b: new Business({ players: order.map((_, i) => ({ id: i + 1, token: i })), cash: M, minutes }, () => r.next()) }; };
 /** Plays to the end; `see` gets every decision before it is carried out. */
 function play(g: Game, see?: (s: GameState, id: number, a: Action, ms: number) => void, most = 6000): Step[] {
   const all: Step[] = g.b.take(); let n = 0;
@@ -19,10 +20,10 @@ function play(g: Game, see?: (s: GameState, id: number, a: Action, ms: number) =
 }
 /** A game that has begun, player 1 on turn, to be arranged by hand. */
 function scene(): { b: Business; s: GameState; own(id: number, ...l: number[]): void; ask(level: Level, seed?: number): Action } {
-  const q = [6, 5, 1, 2, 1, 2, 1, 2], r = new Rng(3), b = new Business({ players: [1, 2, 3, 4].map((id) => ({ id, token: id })), cash: 30_000, minutes: 0 }, () => (q.length ? (q.shift()! - 0.5) / 6 : r.next())); for (let i = 1; i <= 4; i++) b.act(i, { a: 'throw' });
+  const q = [6, 5, 1, 2, 1, 2, 1, 2], r = new Rng(3), b = new Business({ players: [1, 2, 3, 4].map((id) => ({ id, token: id })), cash: M, minutes: 0 }, () => (q.length ? (q.shift()! - 0.5) / 6 : r.next())); for (let i = 1; i <= 4; i++) b.act(i, { a: 'throw' });
   const s = b.state; return { b, s, own: (id, ...l) => { for (const i of l) s.deeds[i]!.owner = id; }, ask: (level, seed = 1) => { const n = new Rng(seed), a = think(s, s.asked, level, () => n.next()); expect(refuse(s, s.asked, a)).toBe(''); return a; } };
 }
-const LEVELS = [0, 1, 2] as const, BROWN = [1, 3, 4], ALL = DEEDS.flatMap((d) => (d ? [d.i] : []));
+const LEVELS = [0, 1, 2] as const, BROWN = [1, 4, 6], BLUE = [8, 10, 11], ALL = DEEDS.flatMap((d) => (d ? [d.i] : []));
 
 describe('bots', () => {
   it('play whole games with 2 to 4 at the table, quickly, politely and to the end', () => {
@@ -43,32 +44,48 @@ describe('bots', () => {
     const normal = wins(1, 0, 24), strong = wins(2, 0, 24), best = wins(2, 1, 40); console.log(`wins: normal against careless ${normal.toFixed(2)}, strong against careless ${strong.toFixed(2)}, strong against normal ${best.toFixed(2)}`);
     expect(normal).toBeGreaterThan(0.5); expect(strong).toBeGreaterThan(0.6); expect(best).toBeGreaterThan(0.5);
   });
-  it('buys what completes a colour, even when it has to mortgage something for it', () => {
-    for (const level of [1, 2] as const) { const t = scene(); t.own(1, 3, 4, 17); t.s.players[0]!.at = 1; t.s.phase = 'buy'; expect(t.ask(level)).toEqual({ a: 'buy' }); t.s.players[0]!.cash = 1000; expect(t.ask(level)).toEqual({ a: 'mortgage', deed: 17 }); }
+  it('buys the third city of a colour, even when it has to mortgage something for it', () => {
+    for (const level of [1, 2] as const) { const t = scene(); t.own(1, 4, 6, 24); t.s.players[0]!.at = 1; t.s.phase = 'buy'; expect(t.ask(level)).toEqual({ a: 'buy' }); t.s.players[0]!.cash = 1000; expect(t.ask(level)).toEqual({ a: 'mortgage', deed: 24 }); }
   });
-  it('bids more for what completes a colour, its own or that of somebody else, and never more than it has', () => {
+  /** The most player 2 bids for a deed when somebody always bids against it. set: who owns what. */
+  const highest = (level: Level, deed: number, set: (t: ReturnType<typeof scene>) => void, cash = M) => {
+    const t = scene(); set(t); t.s.players[1]!.cash = cash; let top = 0;
+    for (let b = 0; b < M; b += 200) { t.s.phase = 'auction'; t.s.auction = { deed, bid: b, by: b ? 3 : 0, in: [2, 3] }; t.s.asked = 2; const a = t.ask(level); if (a.a === 'fold') break; if (a.a === 'bid') { top = a.to; expect(a.to).toBeLessThanOrEqual(cash); } } return top;
+  };
+  it('bids more for the third city of a colour, its own or that of somebody else, and never more than it has', () => {
     for (const level of [1, 2] as const) {
-      const bid = (own: number, others: number, cash = 30_000) => { const t = scene(); if (own) t.own(2, ...BROWN.slice(1)); if (others) t.own(3, ...BROWN.slice(1)); t.s.players[1]!.cash = cash; let top = 0; for (let b = 0; b < 30_000; b += 200) { t.s.phase = 'auction'; t.s.auction = { deed: 1, bid: b, by: b ? 3 : 0, in: [2, 3] }; t.s.asked = 2; const a = t.ask(level); if (a.a === 'fold') break; if (a.a === 'bid') { top = a.to; expect(a.to).toBeLessThanOrEqual(cash); } } return top; };
-      const plain = bid(0, 0); expect(plain).toBeGreaterThan(DEEDS[1]!.price * 0.7); expect(plain).toBeLessThan(DEEDS[1]!.price * 2); expect(bid(1, 0)).toBeGreaterThan(plain * 1.3); expect(bid(0, 1)).toBeGreaterThan(plain); expect(bid(1, 0, 1000)).toBeLessThanOrEqual(1000);
+      const price = DEEDS[1]!.price, plain = highest(level, 1, () => 0), third = highest(level, 1, (t) => t.own(2, 4, 6)), block = highest(level, 1, (t) => t.own(3, 4, 6)); expect(plain).toBeGreaterThan(price * 0.7); expect(plain).toBeLessThan(price * 2);
+      expect(third).toBeGreaterThan(plain * 1.3); expect(block).toBeGreaterThan(plain); expect(highest(level, 1, (t) => t.own(2, 4, 6), 1000)).toBeLessThanOrEqual(1000);
+    }
+  });
+  it('the second city of a colour counts for something, the third for much more, and less when somebody else already has one', () => {
+    for (const level of [1, 2] as const) {
+      const plain = highest(level, 1, () => 0), second = highest(level, 1, (t) => t.own(2, 4)), third = highest(level, 1, (t) => t.own(2, 4, 6)), shared = highest(level, 1, (t) => { t.own(2, 4); t.own(3, 6); });
+      expect(second).toBeGreaterThan(plain); expect(third).toBeGreaterThan(second); expect(shared).toBeLessThan(second);
+    }
+  });
+  it('trades for the third city, and is not stingy about it', () => {
+    for (const level of [1, 2] as const) {
+      let asked = 0; for (let seed = 1; seed <= 12; seed++) { const t = scene(); t.own(1, 1, 4, 3); t.own(2, 6, 8, 13); t.s.players[0]!.at = 18; t.s.phase = 'end'; const a = t.ask(level, seed); if (a.a !== 'offer') continue; asked++; const o = a.offer; expect(o.to).toBe(2); expect(o.get).toEqual([6]); const face = o.give.reduce((n, i) => n + DEEDS[i]!.price, 0) + o.cash; expect(face).toBeGreaterThanOrEqual(DEEDS[6]!.price); } expect(asked).toBeGreaterThan(1);
     }
   });
   it('builds evenly when it can afford it, and keeps something back when a dear space is near', () => {
     for (const level of [1, 2] as const) {
-      const t = scene(); t.own(1, ...BROWN); t.s.phase = 'end'; t.s.offers = 1; let n = 0; for (;;) { const a = t.ask(level, n + 1); if (a.a !== 'build') break; expect(t.b.act(1, a)).toBe(null); n++; } expect(n).toBeGreaterThan(5);
-      const u = scene(); u.own(1, ...BROWN); u.own(2, 6, 8, 9); for (const i of [6, 8, 9]) u.s.deeds[i]!.houses = 3; u.s.phase = 'end'; u.s.offers = 1; u.s.players[0]!.cash = 5000; expect(u.ask(level).a).not.toBe('build');
+      const t = scene(); t.own(1, ...BROWN); t.s.players[0]!.cash = 50_000; t.s.phase = 'end'; t.s.offers = 1; let n = 0; for (;;) { const a = t.ask(level, n + 1); if (a.a !== 'build') break; expect(t.b.act(1, a)).toBe(null); n++; } expect(n).toBeGreaterThan(5);
+      const u = scene(); u.own(1, ...BROWN); u.own(2, ...BLUE); for (const i of BLUE) u.s.deeds[i]!.houses = 3; u.s.phase = 'end'; u.s.offers = 1; u.s.players[0]!.cash = 5000; expect(u.ask(level).a).not.toBe('build');
     }
   });
   it('raises money for a debt as long as that is possible, and gives up only when it is not', () => {
     for (const level of LEVELS) {
-      const t = scene(); t.own(1, ...BROWN, 5); for (const i of BROWN) t.s.deeds[i]!.houses = 2; t.s.houses -= 6; t.s.players[0]!.cash = 100; t.own(2, 6, 8, 9); t.s.deeds[6]!.houses = 2; t.s.houses -= 2; t.s.deeds[8]!.owner = 3; t.s.players[0]!.at = 6; t.s.offers = 9;
+      const t = scene(); t.own(1, ...BROWN, 3); for (const i of BROWN) t.s.deeds[i]!.houses = 2; t.s.houses -= 6; t.s.players[0]!.cash = 100; t.own(2, 8, 10); t.own(3, 19); t.s.deeds[8]!.houses = 2; t.s.houses -= 2; t.s.players[0]!.at = 8; t.s.offers = 9;
       t.s.phase = 'debt'; t.s.debt = { from: 1, to: 2, amount: 4600, why: 'rent' }; t.s.todo = [{ t: 'rest' }]; for (let i = 0; i < 20 && t.s.debt; i++) { const a = t.ask(level, i); expect(['mortgage', 'sell']).toContain(a.a); expect(t.b.act(1, a)).toBe(null); } expect(t.s.debt).toBe(null);
       const u = scene(); u.own(1, 1); u.s.deeds[1]!.mortgaged = true; u.s.players[0]!.cash = 100; u.s.offers = 9; u.s.phase = 'debt'; u.s.debt = { from: 1, to: 2, amount: 4600, why: 'rent' }; expect(u.ask(level)).toEqual({ a: 'giveup' });
     }
   });
-  it('answers offers fairly: takes a gift, turns down what is clearly bad, wants more for the last city of a colour', () => {
+  it('answers offers fairly: takes a gift, turns down what is clearly bad, wants more for the third city of a colour', () => {
     for (const level of LEVELS) {
-      const answer = (give: number[], get: number[], cash: number, set?: (t: ReturnType<typeof scene>) => void) => { const t = scene(); t.own(1, 5, 1, 3); t.own(2, 4, 17, 25); set?.(t); t.s.offer = { from: 1, to: 2, give, get, cash }; t.s.asked = 2; const a = t.ask(level); return a.a === 'answer' && a.yes; };
-      expect(answer([5], [], 0)).toBe(true); expect(answer([], [17], 1000)).toBe(false); expect(answer([], [17], 0)).toBe(false); expect(answer([], [25], 9000)).toBe(true); if (level) expect(answer([], [4], DEEDS[4]!.price)).toBe(false); expect(answer([], [4], 20_000)).toBe(true);
+      const answer = (give: number[], get: number[], cash: number) => { const t = scene(); t.own(1, 3, 1, 4); t.own(2, 6, 24, 12); t.s.offer = { from: 1, to: 2, give, get, cash }; t.s.asked = 2; const a = t.ask(level); return a.a === 'answer' && a.yes; };
+      expect(answer([3], [], 0)).toBe(true); expect(answer([], [24], 1000)).toBe(false); expect(answer([], [24], 0)).toBe(false); expect(answer([], [12], 9000)).toBe(true); if (level) expect(answer([], [6], DEEDS[6]!.price)).toBe(false); expect(answer([], [6], 20_000)).toBe(true);
     }
   });
   it('offers what a person would find reasonable: at least the printed price for a single deed, and enough money left', () => {

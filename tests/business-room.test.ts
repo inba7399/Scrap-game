@@ -4,8 +4,9 @@ import { LocalLink } from '../client/src/business/net/link.ts';
 import { Session } from '../client/src/business/session.ts';
 import type { TableApi } from '../client/src/business/view/api.ts';
 import { lasts } from '../shared/business/pace.ts';
-import type { BusinessClientMsg, BusinessServerMsg } from '../shared/business/protocol.ts';
-import { BEHIND, cleanAction, type Kept, TableRoom, TIME } from '../shared/business/room.ts';
+import { CHAT, type BusinessClientMsg, type BusinessServerMsg } from '../shared/business/protocol.ts';
+import { BEHIND, cleanAction, cleanLine, cleanName, type Kept, TableRoom, TIME } from '../shared/business/room.ts';
+import { understand } from '../shared/business/sentences.ts';
 import type { Action, GameState, Step } from '../shared/business/types.ts';
 import { Rng } from '../shared/rng.ts';
 
@@ -25,21 +26,38 @@ const settle = () => new Promise((r) => setTimeout(r, 0));
 describe('business room: lobby', () => {
   it('four fit, the fifth does not, tokens stay different', () => {
     const g = table(); for (let i = 1; i <= 4; i++) expect(g.join(i, 'token-' + i, 0)).toBeNull(); expect(g.join(5)).toMatchObject({ code: 'full' }); expect(g.room.s.seats.map((q) => q.id)).toEqual([1, 2, 3, 4]); expect(new Set(g.room.s.seats.map((q) => q.token)).size).toBe(4);
-    g.say(2, { t: 'seat', piece: 0 }); expect(g.seat(2)!.token).not.toBe(0); expect(g.of(2, 'no')[0]!.why).toBe('The Taxi is taken.'); g.say(2, { t: 'seat', piece: 5, name: '  Zoë<> ' }); expect(g.seat(2)).toMatchObject({ token: 5, name: 'Zoë' });
+    g.say(2, { t: 'seat', piece: 0 }); expect(g.seat(2)!.token).not.toBe(0); expect(g.of(2, 'no')[0]!.why).toBe('Arjun is taken.'); g.say(2, { t: 'seat', piece: 5, name: '  Zoë<> ' }); expect(g.seat(2)).toMatchObject({ token: 5, name: 'Zoë' });
   });
   it('bots give way to people and swap tokens with them', () => {
     const g = table(); g.join(1); for (let i = 0; i < 6; i++) g.say(1, { t: 'bot', add: true }); expect(g.room.s.seats.length).toBe(4); expect(new Set(g.room.s.seats.map((q) => q.name)).size).toBe(4); expect(g.join(2, 'token-2', 0)).toBeNull(); expect(g.room.s.seats.filter((q) => q.bot).length).toBe(2);
     const b = g.room.s.seats.find((q) => q.bot)!; g.say(2, { t: 'seat', piece: b.token }); expect(new Set(g.room.s.seats.map((q) => q.token)).size).toBe(4); g.say(1, { t: 'bot', add: false }); expect(g.room.s.seats.length).toBe(3);
   });
   it('only the host decides, only with values that exist, and only when everybody is ready', () => {
-    const g = table(); g.join(1); g.join(2); g.say(2, { t: 'set', s: { cash: 50_000 } }); g.say(2, { t: 'start' }); g.say(2, { t: 'kick', id: 1 }); expect(g.room.s).toMatchObject({ phase: 'lobby', settings: { cash: 30_000 } });
-    g.say(1, { t: 'set', s: { cash: 1e9, minutes: 7, clock: 2, bots: 9, fill: 'yes' as unknown as boolean } }); expect(g.room.s.settings).toEqual({ cash: 30_000, minutes: 0, clock: 60, fill: true, bots: 1 }); g.say(1, { t: 'set', s: { cash: 40_000, minutes: 45, clock: 0, bots: 2, fill: false } }); expect(g.room.s.settings).toEqual({ cash: 40_000, minutes: 45, clock: 0, fill: false, bots: 2 });
+    const g = table(); g.join(1); g.join(2); g.say(2, { t: 'set', s: { cash: 50_000 } }); g.say(2, { t: 'start' }); g.say(2, { t: 'kick', id: 1 }); expect(g.room.s).toMatchObject({ phase: 'lobby', settings: { cash: 35_000 } });
+    g.say(1, { t: 'set', s: { cash: 1e9, minutes: 7, clock: 2, bots: 9, fill: 'yes' as unknown as boolean } }); expect(g.room.s.settings).toEqual({ cash: 35_000, minutes: 0, clock: 60, fill: true, bots: 1 }); g.say(1, { t: 'set', s: { cash: 40_000, minutes: 45, clock: 0, bots: 2, fill: false } }); expect(g.room.s.settings).toEqual({ cash: 40_000, minutes: 45, clock: 0, fill: false, bots: 2 });
     g.say(1, { t: 'start' }); expect(g.room.s.phase).toBe('lobby'); expect(g.of(1, 'no').length).toBe(1); g.say(2, { t: 'ready', on: true }); g.say(1, { t: 'start' }); expect(g.room.s.phase).toBe('play'); expect(g.room.s.seats.length).toBe(2);
     const h = table(); h.join(1); h.start({ fill: false }); expect(h.room.s.phase).toBe('lobby'); expect(h.of(1, 'no')[0]!.why).toContain('two players'); h.start({ fill: true }); expect(h.room.s.seats.length).toBe(4);
   });
   it('a kicked person is out, the host passes on and comes back, a lost line keeps the chair for a moment', () => {
     const g = table(); g.join(1); g.join(2); g.join(3); g.say(1, { t: 'kick', id: 2 }); expect(g.of(2, 'error')[0]).toMatchObject({ code: 'kicked' }); expect(g.room.s.seats.map((q) => q.id)).toEqual([1, 3]);
     g.room.drop(1, g.now()); expect(g.room.s.host).toBe(3); g.go(5000); expect(g.join(11, 'token-1')).toBeNull(); expect(g.seat(11)!.id).toBe(1); expect(g.room.s.seats.length).toBe(2); g.room.drop(11, g.now()); g.go(TIME.lobby * 1000 + 200); expect(g.room.s.seats.map((q) => q.id)).toEqual([3]);
+  });
+});
+
+describe('business room: chat', () => {
+  const said = (g: ReturnType<typeof table>, c: number) => g.of(c, 'chat').map((m) => `${m.id}:${m.text}`);
+  it('everybody reads what somebody says, in the lobby and in the game, with the seat of the one who said it', () => {
+    const g = table(); g.join(1); g.join(2); g.say(2, { t: 'chat', text: '  Namaste!  ' }); expect(said(g, 1)).toEqual(['2:Namaste!']); expect(said(g, 2)).toEqual(['2:Namaste!']); g.start({ clock: 0 }); g.go(1000); g.say(1, { t: 'chat', text: 'शुभकामनाएँ 🙏🏽 <b>all</b>' }); expect(said(g, 2).at(-1)).toBe('1:शुभकामनाएँ 🙏🏽 <b>all</b>'); // the screens show it as text, never as HTML
+    g.say(7, { t: 'chat', text: 'not at this table' }); expect(said(g, 1)).toHaveLength(2); g.room.drop(2, g.now()); g.go(500); g.say(1, { t: 'chat', text: 'still there?' }); expect(said(g, 2)).toHaveLength(2); expect(said(g, 1)).toHaveLength(3);
+  });
+  it('a line has an end, and no control characters, line breaks or tricks with the direction', () => {
+    expect(cleanLine('a'.repeat(500))).toHaveLength(CHAT); expect([...cleanLine('🛺'.repeat(500))]).toHaveLength(CHAT); expect(cleanLine('one\n\ntwo\tthree\u0000\u0007\u2028four')).toBe('one two three four'); expect(cleanLine('abc\u202edcba\u2066x\u200f')).toBe('abcdcbax'); expect(cleanLine('a' + '\u0301'.repeat(300)).length).toBeLessThan(8); expect(cleanLine('\ud800hi\udc00')).toBe('hi');
+    for (const ok of ['मैं ज़रूर ख़रीदूँगा', 'क्ष्म्य श्रीँ', '👨‍👩‍👧‍👦 ❤️ 1️⃣', '₹500?', '...', 'तமிழ்']) expect(cleanLine(ok)).toBe(ok); for (const no of ['', '   ', '\n', '\u200b\u200d', '\u0301', null, 5, {}, ['x'], undefined]) expect(cleanLine(no)).toBe(''); expect(cleanLine('x'.repeat(1e6))).toHaveLength(CHAT);
+    expect(cleanName('🛺'.repeat(20))).toBe('🛺'.repeat(14)); expect(cleanName('\u202eevil\u0000<i>')).toBe('evili'); expect(cleanName('\u200e')).toBe('Player'); expect(cleanName('मीरा')).toBe('मीरा');
+    const g = table(); g.join(1); g.join(2); for (const text of ['', '\n\n', null, 7, {}, ['a']]) { g.say(1, { t: 'chat', text } as never); g.go(500); } expect(said(g, 2)).toEqual([]);
+  });
+  it('too fast is not sent, whether typed or picked, and does not stop anybody else', () => {
+    const g = table(); g.join(1); g.join(2); for (let i = 0; i < 20; i++) g.say(1, { t: 'chat', text: 'spam ' + i }); g.say(1, { t: 'emote', n: 1 }); g.say(2, { t: 'chat', text: 'hello' }); expect(said(g, 2)).toEqual(['1:spam 0', '2:hello']); expect(g.of(2, 'emote')).toEqual([]); g.go(450); g.say(1, { t: 'chat', text: 'again' }); expect(said(g, 2).at(-1)).toBe('1:again'); g.go(450); g.say(1, { t: 'emote', n: 1 }); g.say(1, { t: 'emote', n: 99 }); expect(g.of(2, 'emote')).toEqual([{ t: 'emote', id: 1, n: 1 }]);
   });
 });
 
@@ -80,16 +98,16 @@ describe('business room: play', () => {
     expect(g.go((TIME.answer + 12) * 1000, () => !g.g().offer)).toBe(true); expect(g.g().asked).toBe(1); expect(g.steps(1).some((q) => q.e.k === 'answer')).toBe(true);
   });
   it('junk is no move', () => {
-    for (const a of [null, 5, 'throw', {}, { a: 'cheat' }, { a: 'bid' }, { a: 'bid', to: 1.5 }, { a: 'bid', to: 1e300 }, { a: 'bid', to: '900' }, { a: 'build', deed: -1 }, { a: 'build', deed: 40 }, { a: 'sell', deed: '3' }, { a: 'answer' }, { a: 'answer', yes: 'yes' }, { a: 'offer' }, { a: 'offer', offer: { to: 1, give: [], get: [], cash: 0 } }, { a: 'offer', offer: { to: 2, give: [1, 1], get: [], cash: 0 } }, { a: 'offer', offer: { to: 2, give: Array(1e5).fill(1), get: [], cash: 0 } }, { a: 'offer', offer: { to: 2, give: [], get: [], cash: Infinity } }]) expect(cleanAction(a, 1), JSON.stringify(a)?.slice(0, 60)).toBeNull();
+    for (const a of [null, 5, 'throw', {}, { a: 'cheat' }, { a: 'bid' }, { a: 'bid', to: 1.5 }, { a: 'bid', to: 1e300 }, { a: 'bid', to: '900' }, { a: 'build', deed: -1 }, { a: 'build', deed: 36 }, { a: 'lift', deed: 40 }, { a: 'sell', deed: '3' }, { a: 'answer' }, { a: 'answer', yes: 'yes' }, { a: 'offer' }, { a: 'offer', offer: { to: 1, give: [], get: [], cash: 0 } }, { a: 'offer', offer: { to: 2, give: [1, 1], get: [], cash: 0 } }, { a: 'offer', offer: { to: 2, give: Array(1e5).fill(1), get: [], cash: 0 } }, { a: 'offer', offer: { to: 2, give: [], get: [], cash: Infinity } }]) expect(cleanAction(a, 1), JSON.stringify(a)?.slice(0, 60)).toBeNull();
     expect(cleanAction({ a: 'offer', offer: { from: 3, to: 2, give: [1], get: [], cash: 5, extra: 1 } }, 1)).toEqual({ a: 'offer', offer: { from: 1, to: 2, give: [1], get: [], cash: 5 } }); expect(cleanAction({ a: 'throw', dice: [6, 6] }, 1)).toEqual({ a: 'throw' });
   });
   it('a hostile page breaks nothing', () => {
     const g = table(9); g.join(1); g.join(2); g.start({ clock: 0 }); const rng = new Rng(4), ids = ['throw', 'fine', 'buy', 'pass', 'bid', 'fold', 'build', 'sell', 'mortgage', 'lift', 'offer', 'answer', 'withdraw', 'giveup', 'end'], num = () => rng.pick([0, 1, 2, 5, 39, 40, -1, 1e9, NaN, 0.5]);
     g.go(300_000, () => { if (rng.next() < 0.6) g.play(2, { a: rng.pick(ids.filter((k) => k !== 'giveup')), deed: num(), to: num(), yes: rng.next() < 0.5, offer: { from: num(), to: num(), give: [num()], get: [num()], cash: num() } }, rng.pick([g.room.n, g.room.n, num()])); if (g.asked(1)) g.play(1, { a: g.g().phase === 'buy' ? 'pass' : g.g().phase === 'auction' ? 'fold' : g.g().phase === 'end' ? 'end' : 'throw' }); if (g.g().offer?.to === 1) g.play(1, { a: 'answer', yes: false }); return g.room.s.phase !== 'play'; });
-    expect(g.g().round).toBeGreaterThan(5); expect(g.room.s.seats.length).toBe(4); for (const p of g.g().players) expect(Number.isInteger(p.cash) && p.cash >= 0).toBe(true); expect(g.of(2, 'steps').length).toBeGreaterThan(20);
+    expect(g.g().round).toBeGreaterThan(5); expect(g.room.s.seats.length).toBe(4); for (const p of g.g().players) expect(Number.isInteger(p.cash) && p.cash >= 0).toBe(true); expect(g.of(2, 'steps').length).toBeGreaterThan(20); for (const m of g.of(2, 'no')) expect(understand(m.why), m.why).not.toBe(null);
   }, 30_000);
   it('a whole shorter game with three bots, then again', () => {
-    const g = table(11); g.join(1); g.start({ minutes: 30, clock: 10, bots: 2 }); expect(g.of(1, 'game')[0]!.s.players.every((p) => p.cash === 30_000)).toBe(true); expect(g.steps(1).filter((q) => q.e.k === 'deed').length).toBe(8);
+    const g = table(11); g.join(1); g.start({ minutes: 30, clock: 10, bots: 2 }); expect(g.of(1, 'game')[0]!.s.players.every((p) => p.cash === 35_000)).toBe(true); expect(g.steps(1).filter((q) => q.e.k === 'deed').length).toBe(8);
     // Our own seat is played by the clock, so this also shows that nobody can stop a game by doing nothing.
     expect(g.go(60 * 60_000, () => g.room.s.phase === 'over')).toBe(true); expect(g.now()).toBeLessThan(40 * 60_000); const s = g.g(), best = s.result[0]!.id; expect(g.room.seat(best)!.wins).toBe(1); g.go(200); expect(g.of(1, 'state').at(-1)!.s.phase).toBe('over');
     g.say(1, { t: 'again' }); expect(g.room.s.phase).toBe('lobby'); expect(g.room.s.seats.map((q) => q.id)).toEqual([1]); g.go(200); g.start({ minutes: 0 }); expect(g.of(1, 'game').length).toBe(2); expect(g.of(1, 'game')[1]!.n).toBeGreaterThan(100); expect(g.go(120_000, () => g.g().round > 0)).toBe(true);
@@ -103,8 +121,8 @@ describe('business room: play', () => {
 
 /** A table that only notes what it is asked to show. */
 class Paper implements TableApi {
-  seen: Step[] = []; set0: (GameState | null)[] = []; speeds: number[] = []; onPick = null; constructor(private readonly ms: () => number) {}
-  start() { return Promise.resolve(); } set(s: GameState | null) { this.set0.push(s); } look() {} overview() {} mark() {} debug() { return { draws: 0, triangles: 0, pictures: 0, size: [0, 0] as [number, number], tier: '' }; }
+  readonly element = {} as HTMLElement; seen: Step[] = []; set0: (GameState | null)[] = []; speeds: number[] = []; onPick = null; constructor(private readonly ms: () => number) {}
+  start() { return Promise.resolve(); } set(s: GameState | null) { this.set0.push(s); } mark() {} debug() { return { draws: 0, triangles: 0, pictures: 0, size: [0, 0] as [number, number], tier: '' }; }
   play(step: Step, _: unknown, speed: number) { this.seen.push(step); this.speeds.push(speed); return new Promise<void>((r) => setTimeout(r, speed > 2 ? 0 : this.ms())); }
 }
 describe('business session: what the page shows', () => {

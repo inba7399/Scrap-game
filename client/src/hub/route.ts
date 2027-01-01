@@ -3,7 +3,7 @@ export const GAMES = [
   // pic: the picture in public/hub/ (16 : 9.6); the logo is <id>-logo.svg there and stands top left on it.
   { id: 'stampede', pic: 'stampede.svg', path: '/stampede', name: 'Scrapyard Stampede', line: 'Build the course together, then race it against each other.', kind: '3D party platformer', players: '1 to 6 players', color: '#171b2b' },
   { id: 'kart', pic: 'kart.svg', path: '/kart', name: 'Patchwork Prix', line: 'Tiny karts and cork rockets, all around a big old house.', kind: '3D kart racer', players: '1 to 6 players', color: '#3a2618' },
-  { id: 'business', pic: 'business.svg', path: '/business', name: 'Indian Business', line: 'Buy cities, build hotels, make deals. The richest one wins.', kind: '3D board game', players: '1 to 4 players', color: '#6b3b20' },
+  { id: 'business', pic: 'business.webp', path: '/business', name: 'Business Game', line: 'Walk round India, buy cities, collect rent.', kind: '3D board game', players: '1 to 4 players', color: '#3b86d6' },
 ] as const;
 export type GameId = (typeof GAMES)[number]['id'];
 export interface Route { game: GameId | null; /** Room to join, four letters, or empty. */ code: string }

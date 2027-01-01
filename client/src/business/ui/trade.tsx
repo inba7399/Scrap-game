@@ -1,66 +1,66 @@
 /** Making an offer, and answering one. */
+import { signal } from '@preact/signals';
+import type { ComponentChildren, RefObject } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { cities, DEEDS } from '../../../../shared/business/board.ts';
+import { DEEDS, ENOUGH } from '../../../../shared/business/board.ts';
 import { type GameState, GROUPS, type Offer } from '../../../../shared/business/types.ts';
-import { act, draft, game, me, rupees, showing } from '../store.ts';
-import { Btn, closePanel, cx, Face, Head, play, Slider, snd, useFocus, Who } from './bits.tsx';
-import { headStyle, Tile } from './deeds.tsx';
+import { colorOf, draft, game, me, rupees, showing } from '../store.ts';
+import { Amount, Btn, closePanel, cx, Face, inkOf, play, Rich, Slider, snd, useFocus, Who, Win } from './bits.tsx';
+import { sorted, Tile } from './deeds.tsx';
 import { Built, Icon } from './icons.tsx';
-import { can, deedsOf, deedWorth, playerOf, checkOffer } from './rules.ts';
-import { deedName, list, nameOf } from './words.ts';
+import { can, checkOffer, deedsOf, deedWorth, headStyle, holds, playerOf } from './rules.ts';
+import { colorName, list, place, t, why } from './text.ts';
+import { who } from './words.ts';
 
 const sum = (s: GameState, l: readonly number[]) => l.reduce((n, i) => n + deedWorth(s, i), 0);
-/** How good it is for `id`: what comes in minus what goes out, at the printed prices. */
-function gain(s: GameState, o: Offer, id: number) { const n = sum(s, o.get) - sum(s, o.give) - o.cash; return id === o.from ? n : -n; }
-/** Colours that somebody has complete after this deal, and had not before. */
-const completes = (s: GameState, o: Offer, id: number) => { const after = (i: number) => (o.give.includes(i) ? o.to : o.get.includes(i) ? o.from : s.deeds[i]!.owner); return GROUPS.filter((_, g) => cities(g).every((d) => after(d.i) === id) && !cities(g).every((d) => s.deeds[d.i]!.owner === id)).map((g) => g.name); };
+/** Colours in which somebody has three cities after this deal, and had not before. */
+const reaches = (s: GameState, o: Offer, id: number) => GROUPS.map((_, g) => g).filter((g) => { const had = holds(s, g, id), of = (l: number[]) => l.filter((i) => DEEDS[i]!.group === g).length, by = id === o.from ? of(o.get) - of(o.give) : of(o.give) - of(o.get); return had < ENOUGH && had + by >= ENOUGH; }).map((g) => colorName(g, true));
 /** "Fair?": a hint from the printed prices, no rule. */
 function Fair({ s, o, id }: { s: GameState; o: Offer; id: number }) {
-  if (!o.give.length && !o.get.length) return null; const other = id === o.from ? o.to : o.from, g = gain(s, o, id), size = Math.max(sum(s, o.get) + Math.max(0, -o.cash), sum(s, o.give) + Math.max(0, o.cash), 1), f = Math.max(-1, Math.min(1, g / size)), even = Math.abs(f) < 0.12;
-  const mineSet = completes(s, o, id), theirSet = completes(s, o, other);
+  if (!o.give.length && !o.get.length) return null; const other = id === o.from ? o.to : o.from, n = sum(s, o.get) - sum(s, o.give) - o.cash, g = id === o.from ? n : -n, size = Math.max(sum(s, o.get) + Math.max(0, -o.cash), sum(s, o.give) + Math.max(0, o.cash), 1), f = Math.max(-1, Math.min(1, g / size)), even = Math.abs(f) < 0.12, a = reaches(s, o, id), b = reaches(s, o, other);
   return (
-    <div class="fair">
-      <span class="scale" aria-hidden="true"><i style={{ transform: `translateX(${(f * 50).toFixed(1)}%)` }}><b class={even ? '' : g > 0 ? 'good' : 'bad'} /></i></span>
-      <p>{even ? 'By the printed prices this is about even.' : g > 0 ? `By the printed prices you gain ${rupees(g)}.` : `By the printed prices you lose ${rupees(-g)}.`}{mineSet.length ? <> <b>You complete {list(mineSet)}.</b></> : null}{theirSet.length ? <> <b>{nameOf(other)} completes {list(theirSet)}.</b></> : null}</p>
+    <div class={cx('fair', even ? '' : g > 0 ? 'good' : 'bad')}>
+      <span class="scale" aria-hidden="true"><i style={{ transform: `translateX(${(f * 46).toFixed(1)}%)` }}><b /></i></span>
+      <p>{even ? t('even') : g > 0 ? t('gain', { m: rupees(g) }) : t('lose', { m: rupees(-g) })}{a.length ? <> <b>{t('youReach', { c: list(a) })}</b></> : null}{b.length ? <> <b>{t('theyReach', { name: who(other), c: list(b) })}</b></> : null}</p>
     </div>
   );
 }
-const things = (l: readonly number[], cash: number) => list([...l.map(deedName), ...(cash > 0 ? [rupees(cash)] : [])]);
+/** The sheet is put aside: the deeds are picked on the board then. */ export const tradeAway = signal(false);
+const things = (l: readonly number[], cash: number) => list([...l.map(place), ...(cash > 0 ? [rupees(cash)] : [])]);
 
 export function TradePanel() {
   const ref = useRef<HTMLDivElement>(null), s = game.value, id = me.value; useFocus(ref);
   const others = s?.players.filter((p) => p.id !== id && !p.out) ?? [], first = others.find((p) => s && deedsOf(s, p.id).length) ?? others[0];
   const o = draft.value && draft.value.from === id && others.some((p) => p.id === draft.value!.to) ? draft.value : { from: id, to: first?.id ?? 0, give: [], get: [], cash: 0 };
-  const [way, setWay] = useState<1 | -1>(o.cash < 0 ? -1 : 1); useEffect(() => { if (o.cash) setWay(o.cash < 0 ? -1 : 1); }, [o.cash < 0]);
+  const [way, setWay] = useState<1 | -1>(o.cash < 0 ? -1 : 1); useEffect(() => { if (o.cash) setWay(o.cash < 0 ? -1 : 1); }, [o.cash < 0]); useEffect(() => { draft.value = o; tradeAway.value = false; return () => { tradeAway.value = false; }; }, []); // so that the board knows whose deeds may be tapped
   if (!s || !first) return null;
   const set = (q: Partial<Offer>) => { draft.value = { ...o, ...q }; }, flip = (k: 'give' | 'get', i: number) => set({ [k]: o[k].includes(i) ? o[k].filter((x) => x !== i) : [...o[k], i] });
-  const mine = deedsOf(s, id), theirs = deedsOf(s, o.to), most = playerOf(s, way > 0 ? id : o.to)?.cash ?? 0, cash = Math.abs(o.cash), why = checkOffer(s, o), pay = (v: number) => set({ cash: Math.max(0, Math.min(most, Math.round(v) || 0)) * way || 0 });
-  const col = (k: 'give' | 'get', l: number[], none: string) => <section class={cx('tcol', k)}><h4>{k === 'give' ? 'You give' : 'You get'}</h4><div class="scroll">{l.length ? l.map((i) => <Tile key={i} i={i} s={s} on={o[k].includes(i)} sub={s.deeds[i]!.mortgaged ? 'Mortgaged' : rupees(deedWorth(s, i))} onClick={() => { flip(k, i); act.look?.(i); }} />) : <p class="none">{none}</p>}</div></section>;
+  const most = playerOf(s, way > 0 ? id : o.to)?.cash ?? 0, cash = Math.abs(o.cash), no = checkOffer(s, o), some = !!(o.give.length || o.get.length || cash), pay = (v: number) => set({ cash: Math.max(0, Math.min(most, Math.round(v) || 0)) * way || 0 });
+  const col = (k: 'give' | 'get', l: number[], none: string) => <section class={cx('tcol', k)}><div class="scroll tiles">{l.length ? sorted(l).map((i) => <Tile key={i} i={i} s={s} on={o[k].includes(i)} sub={rupees(deedWorth(s, i))} onClick={() => flip(k, i)} />) : <p class="none">{none}</p>}</div><h4>{t(k === 'give' ? 'yourCards' : 'theirCards', { n: o[k].length, k: l.length })}</h4></section>;
+  // Money goes one way: a tap on the other box turns it round.
+  const purse = (v: 1 | -1) => <button type="button" role="radio" aria-checked={way === v} class={cx('purse1', way === v && 'on')} data-nav onClick={() => { if (way === v) return; snd('click'); setWay(v); set({ cash: 0 }); }}><span>{t(v > 0 ? 'youAdd' : 'youAskFor')}</span><Icon n="cash" /><b>{way === v ? rupees(cash) : rupees(0)}</b></button>;
   return (
-    <div class="sheet tradep" ref={ref} data-scope data-shut="t" role="dialog" aria-label="Trade">
-      <header class="phead"><Head text="Trade" /><nav class="whose" aria-label="Trade with">{others.map((p, i) => <button key={p.id} type="button" class={cx(p.id === o.to && 'on')} data-nav data-first={i === 0 ? '' : undefined} aria-pressed={p.id === o.to} onClick={() => { snd('pick'); set({ to: p.id, get: [], cash: 0 }); }}><Face id={p.id} t={p.token} /><span><span class="word">{nameOf(p.id)}</span><small>{rupees(p.cash)}</small></span></button>)}</nav><Btn icon="cross" label="Close" bare back onClick={() => closePanel(true)} /></header>
-      <div class="tcols">{col('give', mine, 'You have no deeds.')}{col('get', theirs, `${nameOf(o.to)} has no deeds.`)}</div>
-      <div class="tcash">
-        <span class="seg" role="radiogroup" aria-label="Who adds money">{([[1, 'You add'], [-1, 'You ask for']] as const).map(([v, t]) => <button key={v} type="button" role="radio" aria-checked={way === v} class={way === v ? 'on' : ''} data-nav onClick={() => { snd('click'); setWay(v); set({ cash: 0 }); }}>{t}</button>)}</span>
-        <label class="amount"><span>₹</span><input type="text" inputMode="numeric" aria-label="Money" value={cash ? cash.toLocaleString('en-IN') : ''} placeholder="0" data-nav onInput={(e) => pay(Number(e.currentTarget.value.replace(/\D/g, '')))} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} /></label>
-        <Slider quiet label="Money" value={cash} min={0} max={Math.max(100, Math.floor(most / 100) * 100)} step={100} set={pay} show={rupees} />
-      </div>
+    <Win tone="teal" title={t('trade')} box={ref} scope shut="t" cls="sheet tradep" onClose={() => closePanel(true)}
+      foot={<div class="btns three"><Btn skin="green" main label={t('offerBtn')} off={!!no || !!showing.value} onClick={() => { play({ a: 'offer', offer: o }); draft.value = null; closePanel(true); }} /><Btn label={t('showBoard')} onClick={() => { tradeAway.value = true; }} /><Btn skin="red" label={t('cancel')} onClick={() => closePanel(true)} /></div>}>
+      <nav class="faces">{others.map((p) => <button key={p.id} type="button" class={cx(p.id === o.to && 'on')} style={{ '--c': colorOf(p.id), '--o': inkOf(p.id) }} data-nav aria-pressed={p.id === o.to} onClick={() => { snd('pick'); set({ to: p.id, get: [], cash: way < 0 ? 0 : o.cash }); }}><Face id={p.id} tok={p.token} /><span>{who(p.id)}<small>{rupees(p.cash)}</small></span></button>)}</nav>
+      <div class="tcols">{col('give', deedsOf(s, id), t('ownNone'))}{col('get', deedsOf(s, o.to), t('theyNone', { name: who(o.to) }))}</div>
+      <div class="tcash" role="radiogroup" aria-label={t('money')}>{purse(1)}{purse(-1)}</div>
+      <div class="tpay"><Amount label={t('money')} value={cash} set={pay} /><Slider quiet label={t('money')} value={cash} min={0} max={Math.max(100, Math.floor(most / 100) * 100)} step={100} set={pay} show={rupees} /></div>
+      <p class="plain tsum">{some ? t('tradeSum', { a: things(o.give, o.cash), b: things(o.get, -o.cash) }) : t('tapWhat')}{no && some ? <b class="whynot"> {why(no)}</b> : null}</p>
       <Fair s={s} o={o} id={id} />
-      <footer class="tsend"><p class="plain">{o.give.length || o.get.length || cash ? <>You give {things(o.give, o.cash)}. You get {things(o.get, -o.cash)}.</> : `Tap what you want to swap with ${nameOf(o.to)}.`}</p>
-        <Btn skin="gold" main icon="trade" label={`Offer it to ${nameOf(o.to)}`} sub={why && (o.give.length || o.get.length || cash) ? why : undefined} off={!!why || !!showing.value} onClick={() => { play({ a: 'offer', offer: o }); draft.value = null; closePanel(true); }} /></footer>
-    </div>
+    </Win>
   );
 }
 
-const Side = ({ s, l, cash, title }: { s: GameState; l: readonly number[]; cash: number; title: string }) => <section class="bundle"><h4>{title}</h4><ul>{l.map((i) => <li key={i} style={headStyle(DEEDS[i]!)}><i /><b>{deedName(i)}</b>{s.deeds[i]!.houses ? <Built n={s.deeds[i]!.houses} /> : null}<span>{s.deeds[i]!.mortgaged ? 'Mortgaged' : rupees(deedWorth(s, i))}</span></li>)}{cash > 0 ? <li class="cashrow"><Icon n="coins" /><b>{rupees(cash)}</b></li> : null}{!l.length && cash <= 0 ? <li class="none">Nothing</li> : null}</ul></section>;
+const Side = ({ s, l, cash, title }: { s: GameState; l: readonly number[]; cash: number; title: string }) => <section class="bundle"><h4>{title}</h4><ul>{l.map((i) => <li key={i} style={headStyle(DEEDS[i]!)}><i /><b>{place(i)}</b>{s.deeds[i]!.houses ? <Built n={s.deeds[i]!.houses} /> : null}<span>{s.deeds[i]!.mortgaged ? t('mortgaged') : rupees(deedWorth(s, i))}</span></li>)}{cash > 0 ? <li class="cashrow"><Icon n="cash" /><b>{rupees(cash)}</b></li> : null}{!l.length && cash <= 0 ? <li class="none">{t('nothing')}</li> : null}</ul></section>;
 /** Somebody wants something from us. */
-export function OfferCard({ s, o, wait }: { s: GameState; o: Offer; wait: boolean }) {
+export function OfferCard({ s, o, wait, box, aside }: { s: GameState; o: Offer; wait: boolean; box: RefObject<HTMLDivElement | null>; aside: ComponentChildren }) {
+  const off = wait || !can.value.answer;
   return (
-    <>
-      <header class="dhead"><Face id={o.from} /><h3><Who id={o.from} /> offers you a deal</h3></header>
-      <div class="bundles"><Side s={s} l={o.give} cash={o.cash} title="You get" /><Side s={s} l={o.get} cash={-o.cash} title="You give" /></div>
+    <Win title={t('offerHead1')} box={box} cls="deal d-offer" right={aside} foot={<div class="btns two"><Btn skin="green" label={t('accept')} off={off} onClick={() => play({ a: 'answer', yes: true })} /><Btn skin="red" label={t('decline')} off={off} onClick={() => play({ a: 'answer', yes: false })} /></div>}>
+      <p class="belongs"><Face id={o.from} /><span><Rich k="offerHead" v={{ who: <Who id={o.from} /> }} /></span></p>
+      <div class="bundles"><Side s={s} l={o.give} cash={o.cash} title={t('youGet')} /><Side s={s} l={o.get} cash={-o.cash} title={t('youGive')} /></div>
       <Fair s={s} o={o} id={o.to} />
-      <div class="btns two"><Btn skin="green" icon="check" label="Take it" off={wait || !can.value.answer} onClick={() => play({ a: 'answer', yes: true })} /><Btn skin="paper" icon="cross" label="No, thanks" off={wait || !can.value.answer} onClick={() => play({ a: 'answer', yes: false })} /></div>
-    </>
+    </Win>
   );
 }

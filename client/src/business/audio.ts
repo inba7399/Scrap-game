@@ -1,4 +1,4 @@
-/** Plays the sound of Indian Business. Everything is computed (noises.ts), there are no files, and it is computed in a worker.
+/** Plays the sound of Business. Everything is computed (noises.ts), there are no files, and it is computed in a worker.
  *  A phone must not get warm from it: noises and whole lines of the tune arrive ready mixed, never more than 24 nodes are alive,
  *  and nothing at all runs before the first touch, while the page is hidden or while everything is turned down. */
 import type { GameEvent } from '../../../shared/business/types.ts';

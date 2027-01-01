@@ -1,55 +1,58 @@
-/** What lies where for a state of the game: deeds, notes, houses. Only numbers, nothing is drawn here. */
-import { DEEDS, SQUARES } from '../../../../shared/business/board.ts';
-import type { GameState } from '../../../../shared/business/types.ts';
-import { BANK, CARD, corner, DECKS, isCorner, isNear, JAIL, lane, MAT, matSpot, SHOWN, spot, TRAY, type Spot } from './place.ts';
-import { NOTES } from './sheet.ts';
+/** Where everything is on the board, in CSS pixels from the upper left corner of the board, for a given size. Nothing is drawn here. */
+import { SIZE, SQUARES } from '../../../../shared/business/board.ts';
 
-/** Top of the table and of the mats. */ export const LOW = -0.22, ON_MAT = LOW + 0.045, ON_TRAY = LOW + 0.012;
-/** size: width; tilt: leant back towards the eye. */
-export interface Pose { x: number; y: number; z: number; yaw: number; size: number; tilt: number }
-/** A point of a mat (or the tray): u along it, v towards its lower edge. */
-export const onMat = (m: Spot, u: number, v: number) => ({ x: m.x + u * Math.cos(m.yaw) + v * Math.sin(m.yaw), z: m.z - u * Math.sin(m.yaw) + v * Math.cos(m.yaw) });
-/** A little disorder, always the same for the same thing. */
-export const fuzz = (n: number) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return (s - Math.floor(s)) * 2 - 1; };
+export interface Box { x: number; y: number; w: number; h: number }
+export interface Spot { x: number; y: number }
+/** Which edge a space belongs to; a corner counts to the edge that begins there. */
+export type Side = 'bottom' | 'left' | 'top' | 'right';
+export const sideOf = (i: number): Side => (i < 9 ? 'bottom' : i < 18 ? 'left' : i < 27 ? 'top' : 'right');
+export const isCorner = (i: number) => i % 9 === 0;
+/** The camera looks down from this many degrees above the ground: so much is left of depths (SIN) and of heights (COS) on the screen. */
+const ANGLE = (40 * Math.PI) / 180; export const SIN = Math.sin(ANGLE), COS = Math.cos(ANGLE);
 
-export const alive = (s: GameState, id: number) => s.players.some((p) => p.id === id && !p.out);
-/** Deeds the bank shows beside the board: at first four as in the picture, later the next ones that are still free. */
-const FIRST = [9, 34, 26, 13];
-export function shown(s: GameState): number[] { const free = DEEDS.filter((d) => d && s.deeds[d.i]?.owner === 0 && s.auction?.deed !== d.i).map((d) => d!.i); return [...FIRST.filter((i) => free.includes(i)), ...free.filter((i) => !FIRST.includes(i))].slice(0, 4); }
-export const STAGE: Pose = { x: 0.25, y: 0.75, z: 0.25, yaw: Math.PI / 4, size: 2.3, tilt: 0.42 };
-/** Where every deed lies. Those in the deck in the middle all get the place on top of it. */
-export function deedPoses(s: GameState): Map<number, Pose> {
-  const out = new Map<number, Pose>(), show = shown(s); let deck = 0; for (const d of DEEDS) if (d && s.deeds[d.i]?.owner === 0 && !show.includes(d.i)) deck++;
-  for (const d of DEEDS) if (d && (s.deeds[d.i]?.owner ?? 0) === 0) out.set(d.i, { x: DECKS.deeds.x, y: deckHigh(deck), z: DECKS.deeds.z, yaw: DECKS.deeds.yaw + Math.PI / 2, size: CARD.d, tilt: 0 });
-  // Along the edge of the board, each one a step further out, as if put down by hand.
-  show.forEach((i, k) => out.set(i, { x: SHOWN.x + (k - 1.5) * 1.78, y: LOW + 0.004, z: SHOWN.z + fuzz(k + 3) * 0.08, yaw: fuzz(k) * 0.05, size: 1.46, tilt: 0 })); if (s.auction) out.set(s.auction.deed, STAGE);
-  for (const p of s.players) {
-    const own = DEEDS.filter((d) => d && s.deeds[d.i]?.owner === p.id).map((d) => d!).sort((a, b) => (a.group < 0 ? 9 : a.group) - (b.group < 0 ? 9 : b.group) || a.i - b.i), m = matSpot(p.id), n = own.length, w = 0.8, step = n > 1 ? Math.min(0.3, (1.72 - w) / (n - 1)) : 0;
-    own.forEach((d, k) => { const q = onMat(m, -2.12 + w / 2 + (n > 1 ? k * step : 0.35), -0.2 + fuzz(d.i) * 0.03); out.set(d.i, { ...q, y: ON_MAT + 0.004 + k * 0.012, yaw: m.yaw + (n > 1 ? (0.5 - k / (n - 1)) * 0.16 : 0.05), size: w, tilt: 0 }); });
+export class Layout {
+  /** The whole board with its frame, inside the place it was given. */ readonly x: number; readonly y: number; readonly w: number; readonly h: number;
+  /** Width of a space of the lower row = one unit of the 3D world. */ readonly c: number;
+  readonly frame: number; readonly strip: number; readonly boxes: Box[]; /** The free middle. */ readonly inner: Box;
+  /** Middle of the roof of the jail, for the faces of those who sit inside. */ readonly roof: Spot;
+  /** The way of the figures: one stop for every space. */ private readonly stops: Spot[];
+  constructor(readonly width: number, readonly height: number, readonly dpr: number) {
+    const even = (v: number) => Math.round(v * dpr) / dpr, free = Math.max(60, height - 2);
+    let w = Math.max(60, width); const h = Math.min(free, w * 1.32); if (h < w) w = h;
+    this.w = even(w); this.h = even(h); this.x = even((width - w) / 2); this.y = even(Math.max(0, (free - h) / 2)); this.frame = even(Math.max(3, w * 0.0115));
+    // Deep spaces: a strip in the colour of the city at the inner edge, on which the houses stand, then price and name, and room for small figures.
+    const f = this.frame, iw = this.w - 2 * f, ih = this.h - 2 * f, c = (this.c = iw / 11.5), cw = c * 1.75, ch = Math.max(c * 1.8, Math.min(c * 2.35, ih * 0.18)), sh = (ih - 2 * ch) / 8; this.strip = even(Math.max(5, c * 0.44));
+    const xs = [f, ...Array.from({ length: 9 }, (_, k) => f + cw + k * c), this.w - f].map(even), ys = [f, ...Array.from({ length: 9 }, (_, k) => f + ch + k * sh), this.h - f].map(even);
+    this.boxes = SQUARES.map((_, i) => { const [a, b] = i < 9 ? [9 - i, 9] : i < 18 ? [0, 18 - i] : i < 27 ? [i - 18, 0] : [9, i - 27]; return { x: xs[a!]!, y: ys[b!]!, w: xs[a! + 1]! - xs[a!]!, h: ys[b! + 1]! - ys[b!]! }; });
+    this.inner = { x: xs[1]!, y: ys[1]!, w: xs[9]! - xs[1]!, h: ys[9]! - ys[1]! }; const jail = this.boxes[9]!; this.roof = { x: jail.x + jail.w / 2, y: jail.y + c * 0.3 };
+    this.stops = this.boxes.map((b, i) => { const t = this.text(i), side = sideOf(i); return i === 9 ? { x: b.x + b.w + c * 0.1, y: b.y + c * 0.16 } /* round the jail, not through it */ : isCorner(i) ? { x: b.x + b.w / 2, y: b.y + b.h - c * 0.3 } : side === 'bottom' || side === 'top' ? { x: t.x + t.w / 2, y: t.y + t.h * 0.74 } : { x: t.x + t.w / 2, y: t.y + t.h * 0.84 }; });
   }
-  return out;
+  /** The part of a space that is not the strip: price and name. */
+  text(i: number): Box { const b = this.boxes[i]!, s = this.strip, side = sideOf(i); return side === 'bottom' ? { x: b.x, y: b.y + s, w: b.w, h: b.h - s } : side === 'top' ? { x: b.x, y: b.y, w: b.w, h: b.h - s } : { x: side === 'left' ? b.x : b.x + s, y: b.y, w: b.w - s, h: b.h }; }
+  /** The strip at the inner edge. */
+  band(i: number): Box { const b = this.boxes[i]!, s = this.strip, side = sideOf(i); return side === 'bottom' ? { x: b.x, y: b.y, w: b.w, h: s } : side === 'top' ? { x: b.x, y: b.y + b.h - s, w: b.w, h: s } : { x: side === 'left' ? b.x + b.w - s : b.x, y: b.y, w: s, h: b.h }; }
+  /** A place on the way; f may lie between two spaces. Straight along the edges, in a bow round the corners. aside (0..1): past somebody who stands there, always on the side where the one who walks is seen. */
+  lane(f: number, aside: number, out: Spot): Spot {
+    const i = Math.floor(f), t = f - i, p = this.stops, a = p[mod(i - 1)]!, b = p[mod(i)]!, d = p[mod(i + 1)]!, e = p[mod(i + 2)]!, t2 = t * t, t3 = t2 * t;
+    const curve = (a: number, b: number, d: number, e: number) => b + 0.5 * (t * (d - a) + t2 * (2 * a - 5 * b + 4 * d - e) + t3 * (3 * (b - d) + e - a));
+    out.x = curve(a.x, b.x, d.x, e.x); out.y = curve(a.y, b.y, d.y, e.y);
+    if (aside > 0) { const s = sideOf(mod(Math.round(f))), c = this.c * aside; if (mod(Math.round(f)) % 9 === 0) out.y += 0.2 * c; else if (s === 'left') out.x += 0.5 * c; else if (s === 'right') out.x -= 0.5 * c; else out.y += 0.45 * c; }
+    return out;
+  }
+  /** Where figure k of n stands on a space. */
+  stand(i: number, k: number, n: number, out: Spot): Spot {
+    const p = this.stops[i]!, c = this.c, side = sideOf(i), low = side === 'bottom' || side === 'top'; out.x = p.x; out.y = p.y; if (n < 2) return out;
+    if (isCorner(i)) out.x += (i === 9 ? k : k - (n - 1) / 2) * 0.42 * c; else { const row = k > 1 || (n === 3 && k === 2) ? 1 : 0, alone = n === 3 && row; out.x += alone ? 0 : (k % 2 ? 0.25 : -0.25) * c; out.y += (row ? (low ? -0.62 : -0.4) : low ? 0.1 : 0.06) * c; }
+    return out;
+  }
+  /** Where the buildings of a space stand: on its strip, a little over the lawn. Middle of their front line, width and height they may take on the screen. */
+  plot(i: number) {
+    const b = this.band(i), c = this.c, side = sideOf(i), x = b.x + b.w / 2; if (side === 'bottom' || side === 'top') return { x, y: b.y + b.h + c * (side === 'top' ? 0.06 : 0.16), w: c * 0.88, h: c * 0.74 };
+    return { x, y: b.y + b.h / 2 + c * 0.33, w: c * 0.74, h: c * 0.72 };
+  }
+  /** Where the sign of a space stands that is no city: the same place, but never over the lawn. */
+  sign(i: number) { const b = this.band(i), c = this.c, side = sideOf(i); return { x: b.x + b.w / 2 + c * (side === 'left' ? -0.06 : side === 'right' ? 0.06 : 0), y: side === 'bottom' ? b.y + c * 0.62 : side === 'top' ? b.y + b.h - c * 0.06 : b.y + b.h / 2 + c * 0.3, w: c * (side === 'bottom' || side === 'top' ? 0.74 : 0.52), h: c * 0.56 }; }
+  /** Space under a finger, -1: none. x and y from the corner of the place. */
+  hit(x: number, y: number) { const p = x - this.x, q = y - this.y; return this.boxes.findIndex((b) => p >= b.x && p < b.x + b.w && q >= b.y && q < b.y + b.h); }
 }
-export const deckHigh = (n: number) => (n ? 0.05 + n * 0.012 : 0);
-
-/** Notes of 2000, 500, 200, 100, 50 for a sum: always some small change, the rest in large ones. */
-export function change(cash: number): number[] { let c = Math.max(0, Math.round(cash / 50) * 50); const out = [0, 0, 0, 0, 0], keep = [0, 6, 5, 5, 0]; for (let k = 1; k < 5; k++) { const n = Math.min(keep[k]!, Math.floor((c * [0, 0.5, 0.35, 0.3, 0][k]!) / NOTES[k]!)); out[k] = n; c -= n * NOTES[k]!; } for (let k = 0; k < 5; k++) { const n = Math.floor(c / NOTES[k]!); out[k]! += n; c -= n * NOTES[k]!; } return out; }
-/** The few notes that fly for a sum: the largest first. */
-export function notesFor(amount: number, most: number): number[] { let c = amount; const out: number[] = []; for (let k = 0; k < 5 && out.length < most; k++) while (c >= NOTES[k]! && out.length < most) { out.push(k); c -= NOTES[k]!; } if (out.length < 2) out.push(out[0] ?? 4); return out; }
-/** Width of a note lying on a mat and on the tray. */ export const NOTE = { mat: 1.02, tray: 1.86 };
-/** Place of the stack of note k: of a player, or of the bank (0; it has no stack of 50, those lie with the 100). */
-export function stack(id: number, k: number): Pose {
-  if (!id) { const q = onMat(BANK, (1.5 - Math.min(3, k)) * -1.16, -0.2); return { ...q, y: ON_TRAY, yaw: Math.PI / 2 - BANK.yaw, size: NOTE.tray, tilt: 0 }; }
-  const m = matSpot(id), q = onMat(m, 0.03 + k * 0.48, -0.2 + fuzz(id * 5 + k) * 0.03); return { ...q, y: ON_MAT, yaw: Math.PI / 2 - m.yaw + fuzz(id * 9 + k) * 0.05, size: NOTE.mat, tilt: 0 };
-}
-export { MAT, TRAY };
-
-/** Houses on a space: 1 green, 2 red, 3 red and green, 4 hotel. On the far sides they stand between the eye and the name: there at the innermost edge, and lower (see bricks). */
-export const houseLine = (i: number) => (isNear(i) ? 1.54 : 1.66);
-export function houses(i: number, n: number): { id: string; at: Spot }[] { if (n <= 0) return []; const one = (id: string, a: number) => ({ id, at: spot(i, a, houseLine(i)) }); return n >= 4 ? [one('hotel', 0)] : n === 3 ? [one('house_red', 0.2), one('house_green', -0.2)] : [one(n === 2 ? 'house_red' : 'house_green', 0)]; }
-/** The owner's marker lies on the side of the space that is turned to the eye: on the frame in front of the near sides, on the ornament in front of the far ones. */
-export const flagSpot = (i: number) => spot(i, 0, isNear(i) ? -0.135 : 1.88);
-
-/** Model that stands on a space, and where. Corners are seen from their point. */
-const WORKS: Record<number, string> = { 5: 'railways', 12: 'electric', 15: 'bus', 17: 'airways', 25: 'water', 35: 'boat' };
-export const figureId = (i: number) => { const q = SQUARES[i]!; return q.kind === 'city' ? `places.${q.name.toLowerCase()}` : `works.${WORKS[i] ?? q.kind}`; };
-export const figureSpot = (i: number): Spot => (i === 10 ? corner(10, JAIL, -0.18) : isCorner(i) ? spot(i) : lane(i, 'figure'));
+const mod = (i: number) => ((i % SIZE) + SIZE) % SIZE;

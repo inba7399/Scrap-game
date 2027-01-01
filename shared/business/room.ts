@@ -1,10 +1,12 @@
-/** One table of Indian Business, from the lobby to the winner. It does not know about sockets: the server, the browser (playing on one device,
+/** One table of the Business Game, from the lobby to the winner. It does not know about sockets: the server, the browser (playing on one device,
  *  without internet) and the tests all drive it the same way. The rules are in game.ts; here is who sits where, whose clock runs, and when a bot moves.
  *  `now` is any clock in milliseconds that only goes forward. */
 import { type Level, think } from './bot.ts';
+import { SIZE } from './board.ts';
 import { Business } from './game.ts';
 import { lasts } from './pace.ts';
-import { BUSINESS_PROTOCOL, type BusinessClientMsg, type BusinessRoom, type BusinessSeat, type BusinessServerMsg, type RoomSettings } from './protocol.ts';
+import { BUSINESS_PROTOCOL, CHAT, type BusinessClientMsg, type BusinessRoom, type BusinessSeat, type BusinessServerMsg, type RoomSettings } from './protocol.ts';
+import { say } from './sentences.ts';
 import { type Action, type GameState, MAX_PLAYERS, type Step, TOKENS } from './types.ts';
 
 /** Seconds. grace: a line may be gone this long before a bot moves for somebody. keep, lobby: how long the seat of a lost line is kept as it is. answer: to an offer, when there is no other limit.
@@ -14,11 +16,16 @@ export const TIME = { grace: 5, keep: 60, lobby: 20, answer: 60, bot: [0.7, 1.4]
 const ENOUGH = 150;
 /** ms: a page that is further behind than this jumps to what is now, so nobody has to wait for more pictures than these. */
 export const BEHIND = 6000;
-export const CLOCKS = { least: 10, most: 300 } as const, CASH = [30_000, 40_000, 50_000] as const, MINUTES = [0, 30, 45, 60, 90] as const;
+export const CLOCKS = { least: 10, most: 300 } as const, CASH = [30_000, 35_000, 40_000, 50_000] as const, MINUTES = [0, 30, 45, 60, 90] as const;
 const BOTS = ['Asha', 'Ravi', 'Meena', 'Kabir', 'Priya', 'Arjun', 'Leela', 'Dev'];
 export type Send = (conn: number, data: string) => void;
 export type Refused = { code: 'full' | 'kicked'; msg: string };
-export const cleanName = (s: unknown) => (typeof s === 'string' ? s : '').replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, 14).trim() || 'Player';
+/** Nothing that turns text around, no broken letters, no more than four accents on one letter (Hindi needs up to three). */
+const tidy = (s: string) => s.replace(/[\p{Cs}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu, '').replace(/(\p{M}{4})\p{M}+/gu, '$1').trim();
+const cut = (s: string, most: number) => [...s].slice(0, most).join('').trim(); // never through the middle of an emoji
+export const cleanName = (s: unknown) => cut(tidy((typeof s === 'string' ? s.slice(0, 200) : '').replace(/[\p{Cc}\u2028\u2029<>]/gu, '')), 14) || 'Player';
+/** One line for the chat, '' when there is nothing to see in it. */
+export const cleanLine = (s: unknown) => { const t = cut(tidy((typeof s === 'string' ? s.slice(0, 2000) : '').replace(/[\p{Cc}\u2028\u2029]+/gu, ' ')), CHAT); return /[\p{L}\p{N}\p{P}\p{S}]/u.test(t) ? t : ''; };
 /** Dice nobody can foresee: from the random source of the machine, not from Math.random. */
 export const fair = () => crypto.getRandomValues(new Uint32Array(1))[0]! / 2 ** 32;
 
@@ -27,14 +34,14 @@ export interface Kept { v: number; at: number; s: BusinessRoom; game: GameState;
 interface Conn { id: number; token: string; seat: number; online: boolean; goneAt: number; saidAt: number }
 
 const whole = (v: unknown, least: number, most: number): v is number => Number.isInteger(v) && (v as number) >= least && (v as number) <= most;
-const deeds = (v: unknown): number[] | null => (Array.isArray(v) && v.length <= 28 && v.every((n) => whole(n, 0, 39)) && new Set(v).size === v.length ? [...(v as number[])] : null);
+const deeds = (v: unknown): number[] | null => (Array.isArray(v) && v.length <= 28 && v.every((n) => whole(n, 0, SIZE - 1)) && new Set(v).size === v.length ? [...(v as number[])] : null);
 /** What a browser says it wants to do, or null when it is not a move at all. Whether the move is allowed is decided by the rules. */
 export function cleanAction(raw: unknown, me: number): Action | null {
   if (!raw || typeof raw !== 'object') return null; const q = raw as Record<string, unknown>;
   switch (q.a) {
     case 'throw': case 'fine': case 'buy': case 'pass': case 'fold': case 'withdraw': case 'giveup': case 'end': return { a: q.a };
     case 'bid': return whole(q.to, 1, 1e7) ? { a: 'bid', to: q.to } : null;
-    case 'build': case 'sell': case 'mortgage': case 'lift': return whole(q.deed, 0, 39) ? { a: q.a, deed: q.deed } : null;
+    case 'build': case 'sell': case 'mortgage': case 'lift': return whole(q.deed, 0, SIZE - 1) ? { a: q.a, deed: q.deed } : null;
     case 'answer': return typeof q.yes === 'boolean' ? { a: 'answer', yes: q.yes } : null;
     case 'offer': {
       const o = q.offer as Record<string, unknown> | null; if (!o || typeof o !== 'object') return null; const give = deeds(o.give), get = deeds(o.get);
@@ -67,7 +74,7 @@ export class TableRoom {
 
   constructor(code: string, private readonly send: Send, o: Options = {}) {
     this.random = o.random ?? fair; this.watch = o.watch;
-    this.s = { game: 'business', code, phase: 'lobby', host: 0, settings: { cash: 30_000, minutes: 0, clock: 60, fill: true, bots: 1 }, seats: [], ends: 0 };
+    this.s = { game: 'business', code, phase: 'lobby', host: 0, settings: { cash: 35_000, minutes: 0, clock: 60, fill: true, bots: 1 }, seats: [], ends: 0 };
     if (o.kept) this.load(o.kept);
   }
 
@@ -82,12 +89,12 @@ export class TableRoom {
     this.now = now; let c = [...this.conns.values()].find((q) => q.token === token);
     if (c) {
       // The same person again. If the old line still lives (a second tab), it is told to stop, or both would fight for the seat.
-      this.conns.delete(c.id); if (c.online && c.id !== conn) this.tell(c.id, { t: 'error', code: 'moved', msg: 'You opened this game in another window.' });
+      this.conns.delete(c.id); if (c.online && c.id !== conn) this.tell(c.id, { t: 'error', code: 'moved', msg: say('otherWindow') });
       c.id = conn; c.online = true; const q = this.seat(c.seat); if (q) q.online = true;
     } else {
-      const lobby = this.s.phase === 'lobby'; if (!lobby && this.out.has(token)) return { code: 'kicked', msg: 'The host took you out of this game.' };
+      const lobby = this.s.phase === 'lobby'; if (!lobby && this.out.has(token)) return { code: 'kicked', msg: say('kickedGame') };
       const id = this.takeBack(token) || (lobby ? (this.s.seats.length < MAX_PLAYERS || this.dropBot() ? this.addSeat(false, name, piece) : 0) : this.takeOver(name));
-      if (!id) return { code: 'full', msg: lobby ? 'That table is full.' : 'That game has already begun, and there is no free seat.' };
+      if (!id) return { code: 'full', msg: lobby ? say('tableFull') : say('begun') };
       c = { id: conn, token, seat: id, online: true, goneAt: 0, saidAt: -1e9 };
     }
     this.conns.set(conn, c); this.pickHost(); this.clock(); this.tell(conn, { t: 'welcome', code: this.s.code, me: c.seat }); this.tell(conn, { t: 'state', s: this.s, now });
@@ -129,17 +136,18 @@ export class TableRoom {
       case 'leave': this.leave(conn); return;
       case 'play': this.move(conn, me, m.n, m.a); return;
       case 'emote': if (!whole(m.n, 0, 7) || now - c.saidAt < 400) return; c.saidAt = now; this.all({ t: 'emote', id: me.id, n: m.n }); return;
-      case 'seat': if (m.name !== undefined) me.name = cleanName(m.name); if (s.phase === 'lobby' && m.piece !== undefined && m.piece !== me.token && whole(m.piece, 0, TOKENS.length - 1) && !this.wantToken(me, m.piece, true)) no(`The ${TOKENS[m.piece]!.name} is taken.`); break;
+      case 'chat': { const text = cleanLine(m.text); if (!text || now - c.saidAt < 400) return; c.saidAt = now; this.all({ t: 'chat', id: me.id, text }); return; }
+      case 'seat': if (m.name !== undefined) me.name = cleanName(m.name); if (s.phase === 'lobby' && m.piece !== undefined && m.piece !== me.token && whole(m.piece, 0, TOKENS.length - 1) && !this.wantToken(me, m.piece, true)) no(say('taken', { token: TOKENS[m.piece]!.name })); break;
       case 'ready': if (s.phase !== 'lobby') return; me.ready = !!m.on; break;
       case 'set': if (!host || s.phase !== 'lobby' || !m.s || typeof m.s !== 'object') return; this.set(m.s); break;
       case 'bot': if (!host || s.phase !== 'lobby') return; if (!m.add) this.dropBot(); else if (s.seats.length < MAX_PLAYERS) this.addSeat(true, '', Math.floor(this.random() * TOKENS.length)); break;
       case 'kick': {
         const q = whole(m.id, 1, MAX_PLAYERS) ? this.seat(m.id) : undefined; if (!host || !q || q === me) return; if (q.bot) { if (s.phase === 'lobby') this.dropSeat(q.id); break; }
-        const o = [...this.conns.values()].find((k) => k.seat === q.id); if (!o) return; if (o.online) this.tell(o.id, { t: 'error', code: 'kicked', msg: 'The host took you out of the room.' }); this.out.add(o.token); this.leave(o.id); this.left.delete(o.token); break;
+        const o = [...this.conns.values()].find((k) => k.seat === q.id); if (!o) return; if (o.online) this.tell(o.id, { t: 'error', code: 'kicked', msg: say('kicked') }); this.out.add(o.token); this.leave(o.id); this.left.delete(o.token); break;
       }
       case 'start':
-        if (!host || s.phase !== 'lobby') return; if (s.seats.some((q) => q !== me && !q.bot && q.online && !q.ready)) return no('Someone is not ready yet.');
-        if (s.seats.length < 2 && !s.settings.fill) return no('You need at least two players.'); this.begin(); break;
+        if (!host || s.phase !== 'lobby') return; if (s.seats.some((q) => q !== me && !q.bot && q.online && !q.ready)) return no(say('notReady'));
+        if (s.seats.length < 2 && !s.settings.fill) return no(say('twoPlayers')); this.begin(); break;
       case 'again': if (!host || s.phase !== 'over') return; this.toLobby(); break;
       default: return;
     }
@@ -150,9 +158,9 @@ export class TableRoom {
     if (q.clock === 0 || whole(q.clock, CLOCKS.least, CLOCKS.most)) o.clock = q.clock; if (whole(q.bots, 0, 2)) o.bots = q.bots; if (typeof q.fill === 'boolean') o.fill = q.fill;
   }
   private move(conn: number, me: BusinessSeat, n: unknown, raw: unknown) {
-    const no = (why: string) => this.tell(conn, { t: 'no', why }), a = cleanAction(raw, me.id); if (!this.game || this.s.phase !== 'play') return no('The game is not running.'); if (!a) return no('That is not a move.');
+    const no = (why: string) => this.tell(conn, { t: 'no', why }), a = cleanAction(raw, me.id); if (!this.game || this.s.phase !== 'play') return no(say('notRunning')); if (!a) return no(say('noMove'));
     // Building twice in a row is fine; throwing again because the button was still there is not.
-    if (!whole(n, this.since, this.n)) return no('Too late, the game has moved on.');
+    if (!whole(n, this.since, this.n)) return no(say('tooLate'));
     const why = this.act(me.id, a); if (why !== null) no(why);
   }
 
@@ -167,7 +175,7 @@ export class TableRoom {
   }
   /** null: done. */
   private act(id: number, a: Action): string | null {
-    let why: string | null; try { why = this.game!.act(id, a); } catch (e) { console.error('business', JSON.stringify(a), e); why = 'That did not work.'; } this.told(this.game!.take()); return why;
+    let why: string | null; try { why = this.game!.act(id, a); } catch (e) { console.error('business', JSON.stringify(a), e); why = say('failed'); } this.told(this.game!.take()); return why;
   }
   /** Tells everybody what happened, and works out until when they look at it. */
   private told(steps: Step[]) {

@@ -1,12 +1,13 @@
-/** Indian Business: the words everybody uses. The game itself is in game.ts, the board in board.ts. No browser and no Node here. */
+/** Business Game: the words everybody uses. The game itself is in game.ts, the board in board.ts. No browser and no Node here. */
 
-/** Colour groups in the order of the board, three cities each. */
+/** Colour groups: blue, green and red have five cities, yellow has six. Three of one colour are enough to build. */
 export const GROUPS = [
-  { id: 'brown', name: 'Brown', color: '#8a4b2a' }, { id: 'sky', name: 'Sky blue', color: '#8ec9ee' }, { id: 'magenta', name: 'Magenta', color: '#b23a94' }, { id: 'orange', name: 'Orange', color: '#ee8a22' },
-  { id: 'red', name: 'Red', color: '#d4282c' }, { id: 'yellow', name: 'Yellow', color: '#f2d21f' }, { id: 'green', name: 'Green', color: '#1f8a45' }, { id: 'blue', name: 'Blue', color: '#1f5fae' },
+  { id: 'brown', name: 'Brown', color: '#b8502c', on: '#fff' }, { id: 'blue', name: 'Blue', color: '#2e97f5', on: '#fff' }, { id: 'pink', name: 'Pink', color: '#ee2fc4', on: '#fff' }, { id: 'orange', name: 'Orange', color: '#ff8b14', on: '#fff' },
+  { id: 'red', name: 'Red', color: '#ee2b3b', on: '#fff' }, { id: 'yellow', name: 'Yellow', color: '#ffc90e', on: '#4a3405' }, { id: 'green', name: 'Green', color: '#14b845', on: '#fff' },
 ] as const;
-export type SquareKind = 'go' | 'city' | 'company' | 'chance' | 'community' | 'income' | 'wealth' | 'jail' | 'club' | 'police';
-/** One of the 40 spaces, 0 = GO, then clockwise as the tokens walk. What can be bought has a deed with the same number. */
+/** Colour of the companies. */ export const NAVY = '#2c4468';
+export type SquareKind = 'go' | 'city' | 'company' | 'chance' | 'community' | 'income' | 'wealth' | 'jail' | 'club' | 'rest';
+/** One of the 36 spaces, 0 = Collect Salary, then clockwise as the tokens walk. What can be bought has a deed with the same number. */
 export interface Square { i: number; kind: SquareKind; name: string }
 /** Title deed. rent of a city: bare site, 1, 2, 3 houses, hotel. rent of a company: alone, together with its partner. */
 export interface Deed {
@@ -36,8 +37,8 @@ export interface GameState {
   offer: Offer | null;
   /** Shorter game: milliseconds left, -1: no time limit. */ left: number;
   /** Place, id and total worth, best first. Only when over. */ result: { id: number; worth: number }[];
-  /** For the rules and the bots, nothing to show. todo: what comes next as soon as nobody is asked. begun: by colour, who has built there and may go on without all three (bit 1 << id). offers: made in this turn. refused: the last offers that were turned down. */
-  todo?: Todo[]; begun?: number[]; offers?: number; refused?: string[];
+  /** For the rules and the bots, nothing to show. todo: what comes next as soon as nobody is asked. offers: made in this turn. refused: the last offers that were turned down. */
+  todo?: Todo[]; offers?: number; refused?: string[];
 }
 /** stop: do what the space says. rest: the move is done, throw again or end the turn. */
 export type Todo = { t: 'pay'; from: number; to: number; amount: number; why: Why; deed?: number } | { t: 'auction'; deed: number } | { t: 'stop'; /** Brought here by a card, not by the dice: the bank does not sell then (rule 6). */ carried?: boolean } | { t: 'rest' };
@@ -68,12 +69,13 @@ export interface Step { e: GameEvent; s: GameState }
 
 export interface Setup {
   /** In the order in which they sit, 2 to 4. */ players: { id: number; token: number }[];
-  /** 30 000, 40 000 or 50 000 for everybody. */ cash: number;
+  /** 30 000, 35 000, 40 000 or 50 000 for everybody. */ cash: number;
   /** Shorter game: minutes; two deeds are dealt to everybody and paid. 0: until one is left. */ minutes: number;
 }
+/** Who walks on the board: 3D figures whose clothes have the colour of the seat. */
 export const TOKENS = [
-  { id: 'car', name: 'Taxi' }, { id: 'auto', name: 'Auto rickshaw' }, { id: 'elephant', name: 'Elephant' }, { id: 'bat', name: 'Cricket bat' }, { id: 'ring', name: 'Royal ring' }, { id: 'kettle', name: 'Chai kettle' },
+  { id: 'boy', name: 'Arjun' }, { id: 'cap', name: 'Kabir' }, { id: 'girl', name: 'Meera' }, { id: 'glasses', name: 'Zara' }, { id: 'auto', name: 'Auto rickshaw' }, { id: 'elephant', name: 'Elephant' },
 ] as const;
-/** By seat number - 1, like the mats in the picture. */
-export const PLAYER_COLORS = ['#2f6fb2', '#c4343a', '#2f8f4e', '#e0ab2b'] as const;
+/** By seat number - 1: green, orange, yellow, blue. */
+export const PLAYER_COLORS = ['#4fbf3a', '#f0653a', '#f5b921', '#2f8ff0'] as const;
 export const MAX_PLAYERS = 4;

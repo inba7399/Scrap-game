@@ -1,4 +1,4 @@
-/** The line to a table of Indian Business. Online it is a WebSocket; on one device the same TableRoom runs inside the browser. */
+/** The line to a table of Business. Online it is a WebSocket; on one device the same TableRoom runs inside the browser. */
 import { BUSINESS_PROTOCOL, type BusinessClientMsg, type BusinessServerMsg } from '../../../../shared/business/protocol.ts';
 import { type Kept, TableRoom } from '../../../../shared/business/room.ts';
 import { wsBase } from '../../kart/net/find.ts';

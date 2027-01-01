@@ -6,20 +6,20 @@ Party games for 1 to 6 players in the browser, on PC and phones. The first page 
 |---|---|---|
 | `/stampede` | Scrapyard Stampede | build the course together, then race it (3D platformer) |
 | `/kart` | Patchwork Prix | toy karts with rockets and shields race through a house (3D kart racer) |
-| `/business` | Indian Business | buy cities, build hotels, trade; the richest one wins (3D board game, 1 to 4 players) |
+| `/business` | Business Game | buy cities, build hotels, trade; the richest one wins (3D board game, 1 to 4 players) |
 
 Old invite links (`/#ABCD`) still open the first game. One server and one port run all three.
 
-# Indian Business
+# Business Game
 
-The Indian trading board game on a wooden table: 40 spaces, 24 cities with their monuments, six companies, houses, hotels, auctions, mortgages, trades, jail, club and rest house. For 1 to 4 people; bots fill the free seats.
+The Indian trading board game on a green board with small 3D figures that walk from space to space: 36 spaces, 21 cities in seven colours (three each), six companies, houses, hotels, auctions, mortgages, trades, jail, club and rest house. For 1 to 4 people; bots fill the free seats. Whoever owns all three cities of a colour may build there. English and Hindi.
 
-- **Online:** one player opens a table, the others type the 4-letter code or open the invite link. Whoever loses the connection gets the seat back; a bot plays on meanwhile.
-- **On this device:** alone against bots, or 2 to 4 people who pass the device round. A game that was left can be continued ("Go on").
+- **Online:** one player opens a room, the others type the 4-letter code or open the invite link. Whoever loses the connection gets the seat back; a bot plays on meanwhile.
+- **On this device:** alone against the computer, or 2 to 4 people who pass the device round. A game that was left can be continued.
 - **Length:** until one player is left (about an hour with four), or 30, 45, 60 or 90 minutes, then the richest wins.
-- **PC:** Space does the next step, M my deeds, T trade, B build, L history, V whole board, Esc back; drag and mouse wheel move the view. **Phone:** upright or sideways, tap a space to see its title deed, two fingers to zoom.
+- **PC:** Space does the next step, T trade, B build, S sell, M mortgage, R redeem, L history, arrows and Enter choose, Esc back. **Phone:** upright or sideways, tap a space to see its card.
 
-How it is made: `docs/business.md` (rules, board, look, budgets, where is what). Prices, rents and cards: `shared/business/board.ts` and `cards.ts`; `tests/business-numbers.test.ts` measures how long games take with them. Test bench while `npm run dev` runs: `http://localhost:5180/businesslab.html?state=mid` (also `&play=bots`, `?model=places.agra`), screens with made-up data: `/business?demo=buy`.
+How it is made: `docs/business.md` (rules, board, look, budgets, where is what). Prices, rents and cards: `shared/business/board.ts` and `cards.ts`; `tests/business-numbers.test.ts` measures how long games take with them. Test bench while `npm run dev` runs: `http://localhost:5180/stagelab.html?state=mid` (also `?play=bots`).
 
 # Patchwork Prix
 

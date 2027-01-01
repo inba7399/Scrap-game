@@ -1,6 +1,6 @@
 /** Keys, controllers, fingers: which one is in use, and moving through the screens with any of them.
- *  A controller is only read while one is connected, so a still table costs nothing. */
-import { act, device, panel, room } from '../store.ts';
+ *  A controller is only read while one is connected, so a still board costs nothing. */
+import { act, device, game, panel, room } from '../store.ts';
 import { closePanel, openPanel } from './bits.tsx';
 
 const coarse = matchMedia('(pointer: coarse)').matches;
@@ -10,9 +10,12 @@ const scope = () => { const s = document.querySelectorAll<HTMLElement>('#ui [dat
 const find = (sel: string) => [...scope().querySelectorAll<HTMLElement>(sel)].filter(shown).pop();
 const focused = () => { const e = document.activeElement as HTMLElement | null; return e && scope().contains(e) && e.matches('[data-nav]') && shown(e) ? e : null; };
 
+/** The focus, unless the screen has only proposed it (bits.tsx, useFocus). */ const chosen = () => { const e = focused(); return e && e.dataset.auto === undefined ? e : null; };
+
 export function move(dx: number, dy: number) {
   const all = [...scope().querySelectorAll<HTMLElement>('[data-nav]')].filter(shown), at = focused();
-  if (!at) { (all.find((e) => e.hasAttribute('data-first')) ?? all[0])?.focus(); return; }
+  if (at?.dataset.auto !== undefined) { delete at.dataset.auto; if (!at.hasAttribute('data-lr')) return; }
+  if (!at) { (all.find((e) => e.matches('[data-first]')) ?? all.find((e) => e.matches('.main')) ?? all.find((e) => !e.matches('.bare')) ?? all[0])?.focus(); return; }
   if (dx && at.hasAttribute('data-lr')) { at.dispatchEvent(new CustomEvent('lr', { detail: dx })); return; }
   const a = at.getBoundingClientRect(), ax = a.left + a.width / 2, ay = a.top + a.height / 2; let best: HTMLElement | null = null, score = Infinity;
   for (const e of all) {
@@ -24,10 +27,10 @@ export function move(dx: number, dy: number) {
   }
   if (best) { best.focus({ preventScroll: true }); best.scrollIntoView({ block: 'nearest', inline: 'nearest' }); act.sound?.('tick'); }
 }
-function back() { const b = find('[data-back]'); if (b) b.click(); else if (room.value && room.value.phase !== 'lobby') { act.sound?.('click'); openPanel('menu'); } }
-const main = () => { const b = find('[data-main]') ?? focused() ?? find('[data-first]'); b?.click(); };
+function back() { const b = find('[data-back]'); if (b) b.click(); else if (room.value) { act.sound?.('click'); openPanel('menu'); } }
+const main = () => { const b = find('[data-main]') ?? chosen() ?? find('[data-first]'); b?.click(); };
 /** The letter of a button; the same letter again closes what it opened. */
-function letter(k: string) { const b = find(`[data-hot="${k}"]`); if (b) b.click(); else if (scope().dataset.shut === k) closePanel(true); }
+function letter(k: string) { const b = find(`[data-hot="${k}"]`); if (b) b.click(); else if (scope().dataset.shut === k) closePanel(true); /* wide screens show the log all the time, the letter opens the long one */ else if (k === 'l' && game.value && panel.value === 'none') openPanel('log'); }
 
 const use = (d: typeof device.value) => { if (device.value !== d) device.value = d; };
 const WAY: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
@@ -38,7 +41,7 @@ function keys(e: KeyboardEvent) {
   const d = WAY[e.key]; if (d) { if (typing && d[0]) return; e.preventDefault(); if (typing) t.blur(); move(...d); return; }
   if (typing) return;
   if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) main(); return; }
-  if (e.key === 'Enter') { e.preventDefault(); if (!e.repeat) (focused() ?? find('[data-main]'))?.click(); return; }
+  if (e.key === 'Enter') { e.preventDefault(); if (!e.repeat) (chosen() ?? find('[data-main]'))?.click(); return; }
   if (!e.repeat && /^[a-z]$/i.test(e.key)) letter(e.key.toLowerCase());
 }
 const pads = () => [...(navigator.getGamepads?.() ?? [])].filter((p): p is Gamepad => !!p && p.connected);
@@ -50,8 +53,8 @@ function loop(t: number) {
   const fresh = bits & ~was, dir = bits & 15; if (fresh & 15) next = t + 300; const go = fresh & 15 ? fresh & 15 : dir && t > next ? ((next = t + 110), dir) : 0; was = bits;
   if (bits) { use('pad'); document.getElementById('ui')?.removeAttribute('data-mouse'); }
   if (go) move(go & 1 ? -1 : go & 2 ? 1 : 0, go & 1 || go & 2 ? 0 : go & 4 ? -1 : 1);
-  if (fresh & 16) { const e = focused() ?? find('[data-main]'); if (e) e.click(); else move(0, 0); } // bottom button: yes
-  if (fresh & 32) back(); if (fresh & 64) letter('t'); if (fresh & 128) letter('m'); if (fresh & 256) { if (panel.value === 'menu') closePanel(true); else openPanel('menu'); }
+  if (fresh & 16) { const e = chosen() ?? find('[data-main]'); if (e) e.click(); else move(0, 0); } // bottom button: yes
+  if (fresh & 32) back(); if (fresh & 64) letter('t'); if (fresh & 128) letter('b'); if (fresh & 256) { if (['menu', 'settings'].includes(panel.value)) closePanel(true); else openPanel(game.value ? 'menu' : 'settings'); }
 }
 const wake = () => { if (!raf) raf = requestAnimationFrame(loop); };
 

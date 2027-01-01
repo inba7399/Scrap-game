@@ -1,7 +1,7 @@
 {
   "name": "Game Shelf",
   "short_name": "Game Shelf",
-  "description": "Party games for up to six friends, in the browser: Scrapyard Stampede, Patchwork Prix and Indian Business.",
+  "description": "Party games for up to six friends, in the browser: Scrapyard Stampede, Patchwork Prix and Business Game.",
   "id": "/",
   "start_url": "/",
   "scope": "/",
@@ -18,6 +18,6 @@
   "shortcuts": [
     { "name": "Scrapyard Stampede", "url": "/stampede" },
     { "name": "Patchwork Prix", "url": "/kart" },
-    { "name": "Indian Business", "url": "/business" }
+    { "name": "Business Game", "url": "/business" }
   ]
 }

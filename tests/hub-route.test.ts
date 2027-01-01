@@ -15,7 +15,7 @@ it('every game has its own address, with or without a room', () => {
   }
   expect(urlOf(null, 'ABCD')).toBe('/'); expect(urlOf('kart')).toBe('/kart');
 });
-it('every game says how many can play, and Indian Business seats four', () => {
+it('every game says how many can play, and the Business Game seats four', () => {
   for (const g of GAMES) expect(g.players).toMatch(/^1 to [2-9] players$/);
   expect(routeOf('/business', '#kwxm')).toEqual({ game: 'business', code: 'KWXM' }); expect(urlOf('business', 'KWXM')).toBe('/business#KWXM'); expect(GAMES.find((g) => g.id === 'business')?.players).toBe('1 to 4 players');
 });

@@ -1,7 +1,6 @@
-/** Indian Business: joins the line to the room, the table, the sound and the store. The room says what happened; here it is shown one thing after the other. */
+/** Business Game: joins the line to the room, the table, the sound and the store. The room says what happened; here it is shown one thing after the other. */
 import { batch, effect } from '@preact/signals';
 import { think } from '../../../shared/business/bot.ts';
-import { DEEDS } from '../../../shared/business/board.ts';
 import { lasts } from '../../../shared/business/pace.ts';
 import type { BusinessRoom, BusinessServerMsg } from '../../../shared/business/protocol.ts';
 import { BEHIND } from '../../../shared/business/room.ts';
@@ -9,12 +8,15 @@ import type { Action, GameEvent, GameState, Step } from '../../../shared/busines
 import type { BusinessSound } from './audio.ts';
 import { forget, kept, type Link, LocalLink, OnlineLink, type Who } from './net/link.ts';
 import * as st from './store.ts';
-import { words } from './ui/words.ts';
+import { can } from './ui/rules.ts';
+import { t as text, why } from './ui/text.ts';
 import type { TableApi } from './view/api.ts';
 
 /** ms. quick: this far behind the others, the table hurries; most: this far, it jumps. lines: how many the history keeps. */
 const LATE = { quick: 2000, most: BEHIND }, LINES = 80;
 interface Item { step: Step; n: number; /** When it should begin, if nobody were behind. */ at: number }
+/** While a list is open: the spaces it is about. They are marked, and a tap on one of them does the same as its line in the list. */
+const fits = () => { const p = st.panel.value, c = can.value; return (p === 'build' || p === 'sell' || p === 'mortgage' ? c[p] : p === 'redeem' ? c.lift : []).filter((x) => x.ok).map((x) => x.deed); };
 const hidden = () => !!globalThis.document?.hidden, clock = () => performance.now();
 
 export class Session {
@@ -26,28 +28,31 @@ export class Session {
   constructor() {
     Object.assign(st.act, {
       create: () => this.open(new OnlineLink({ t: 'create', ...this.who() })), join: (code) => this.open(new OnlineLink({ t: 'join', code, ...this.who() })),
-      solo: (n) => this.open(new LocalLink(this.people(n), this.watch)), resume: () => { try { const k = kept(); if (k) return this.open(new LocalLink([this.who()], this.watch, k)); } catch (e) { console.warn(e); } forget(); st.saved.value = null; st.toast('That game is gone.'); },
+      solo: (n) => this.open(new LocalLink(this.people(n), this.watch)), resume: () => { try { const k = kept(); if (k) return this.open(new LocalLink([this.who()], this.watch, k)); } catch (e) { console.warn(e); } forget(); st.saved.value = null; st.toast(text('tGone')); },
       leave: () => { this.link?.close(); this.gone(); }, seat: (s) => this.seat(s), ready: (on) => this.link?.send({ t: 'ready', on }, this.own), set: (s) => this.link?.send({ t: 'set', s }), bot: (add) => this.link?.send({ t: 'bot', add }), kick: (id) => this.link?.send({ t: 'kick', id }), start: () => this.link?.send({ t: 'start' }), again: () => this.link?.send({ t: 'again' }),
-      play: (a) => this.play(a), emote: (n) => this.link?.send({ t: 'emote', n }, st.me.value), look: (i) => this.table?.look(i), overview: (on) => this.table?.overview(on),
+      play: (a) => this.play(a), emote: (n) => this.link?.send({ t: 'emote', n }, st.me.value), chat: (text) => { const s = text.trim(); if (s) this.link?.send({ t: 'chat', text: s }, st.me.value); },
       hub: () => { this.link?.close(); location.href = '/'; }, sound: (name) => this.sound?.ui(name),
     } satisfies st.Actions);
     this.remember();
   }
-  /** Bots at this device wait until the table is quiet. */
-  private readonly watch = { busy: () => this.busy || (this.wanted && !this.table), speed: () => st.settings.peek().speed }; private wanted = false;
+  /** Bots at this device wait until the table is quiet, and while the menu is open: here it is a pause. */
+  private readonly watch = { busy: () => this.busy || (this.wanted && !this.table) || ['menu', 'settings', 'help'].includes(st.panel.peek() ?? ''), speed: () => st.settings.peek().speed }; private wanted = false;
 
   /* ---------- in the browser ---------- */
   /** make: loads the table, which may take a moment; the title does not wait for it. */
-  async start(canvas: HTMLCanvasElement, make: () => Promise<TableApi>) {
+  async start(make: () => Promise<TableApi>) {
     this.wanted = true; addEventListener('pagehide', () => { if (this.link instanceof LocalLink) this.link.write(); });
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.flush(); else { this.link?.wake?.(); if (st.game.value) this.table?.set(st.game.value, this.seats); } });
     addEventListener('hashchange', () => this.invited()); this.invited(); setInterval(() => this.beat(), 200);
-    const still = matchMedia('(prefers-reduced-motion: reduce)').matches; effect(() => { const s = st.settings.value; this.sound?.volume(s.music, s.sfx); this.table?.calm?.(still || s.quality === 'low'); });
+    effect(() => { const s = st.settings.value; this.sound?.volume(s.music, s.sfx); }); effect(() => { if (st.panel.value === 'chat') st.unread.value = 0; });
     // What a panel talks about is marked on the table.
-    effect(() => { const p = st.panel.value, o = p === 'trade' ? st.draft.value : st.game.value?.offer; const squares = p === 'deed' && st.looked.value >= 0 ? [st.looked.value] : o ? [...o.give, ...o.get] : []; this.table?.mark(squares); });
+    effect(() => {
+      const p = st.panel.value, o = p === 'trade' ? st.draft.value : st.game.value?.offer, l = fits();
+      this.table?.mark(p === 'deed' && st.looked.value >= 0 ? [st.looked.value] : l.length ? l : o ? [...o.give, ...o.get] : []);
+    });
     for (let wait = 1000; ; wait *= 2) try {
-      const t = await make(); await t.start(canvas, (f) => { st.loading.value = { f: Math.min(0.99, f), ready: false }; }); t.onPick = (i) => this.pick(i); t.onHop = () => this.sound?.ui('step'); this.table = t; t.calm?.(still || st.settings.peek().quality === 'low'); t.set(st.game.value, this.seats); st.loading.value = { f: 1, ready: true }; return;
-    } catch (e) { console.error(e); if (wait > 8000) { st.toast('The table could not be loaded. Load the page again.'); return; } await new Promise((r) => setTimeout(r, wait)); }
+      const t = await make(); await t.start((f) => { st.loading.value = { f: Math.min(0.99, f), ready: false }; }); t.onPick = (i) => this.pick(i); t.onHop = () => this.sound?.ui('step'); this.table = t; st.stage.value = t.element; t.set(st.game.value, this.seats); st.loading.value = { f: 1, ready: true }; return;
+    } catch (e) { console.error(e); if (wait > 8000) { st.toast(text('tTable')); return; } await new Promise((r) => setTimeout(r, wait)); }
   }
   hear(s: BusinessSound) { this.sound = s; const q = st.settings.peek(); s.volume(q.music, q.sfx); }
   /** A room in the address: straight in. */
@@ -55,17 +60,20 @@ export class Session {
   private remember() { const k = this.link ? null : kept(); st.saved.value = k && { names: k.people.map(([, id]) => k.s.seats.find((q) => q.id === id)?.name ?? '').filter(Boolean), round: k.game.round }; }
   /** A finger on a space of the board. */
   private pick(i: number) {
-    if (!st.game.value || !DEEDS[i]) return; const p = st.panel.value, d = st.draft.value;
-    if (p === 'trade' && d) { const own = st.game.value.deeds[i]?.owner, side = own === d.from ? 'give' : own === d.to ? 'get' : null; if (!side || st.game.value.deeds[i]!.houses < 0) return; const l = d[side]; st.draft.value = { ...d, [side]: l.includes(i) ? l.filter((k) => k !== i) : [...l, i] }; } else if (p === 'none' || p === 'deed') { st.looked.value = i; st.panel.value = 'deed'; } else return;
+    const g = st.game.value, p = st.panel.value, d = st.draft.value; if (!g) return;
+    if (p === 'trade' && d) { const q = g.deeds[i], side = q && (q.owner === d.from ? 'give' : q.owner === d.to ? 'get' : null); if (!side) return; const l = d[side]; st.draft.value = { ...d, [side]: l.includes(i) ? l.filter((k) => k !== i) : [...l, i] }; }
+    else if (fits().includes(i)) { if (st.showing.value) return; st.act.play(p === 'redeem' ? { a: 'lift', deed: i } : { a: p as 'build' | 'sell' | 'mortgage', deed: i }); }
+    else if (p !== 'trade') { st.looked.value = i; st.panel.value = 'deed'; }
+    else return;
     this.sound?.ui('pick');
   }
 
   /* ---------- people ---------- */
-  private who(): Who { let { name } = st.settings.value; if (!name.trim()) { name = `Player ${Math.floor(Math.random() * 90 + 10)}`; st.setSettings({ name }); } return (this.told = { name, piece: st.settings.value.token }); }
+  private who(): Who { let { name } = st.settings.value; if (!name.trim()) { name = text('player', { n: Math.floor(Math.random() * 90 + 10) }); st.setSettings({ name }); } return (this.told = { name, piece: st.settings.value.token }); }
   /** The others at this device keep their names from the last time. */
   private people(n: number): Who[] {
     let old: Who[] = []; try { old = JSON.parse(localStorage.getItem('ib-people') ?? '[]') as Who[]; } catch { /* first time */ } const me = this.who();
-    return Array.from({ length: Math.max(1, Math.min(4, n)) }, (_, i) => (i ? { name: String(old[i]?.name ?? `Player ${i + 1}`), piece: Number(old[i]?.piece ?? (me.piece + i) % 6) } : me));
+    return Array.from({ length: Math.max(1, Math.min(4, n)) }, (_, i) => (i ? { name: String(old[i]?.name ?? text('player', { n: i + 1 })), piece: Number(old[i]?.piece ?? (me.piece + i) % 6) } : me));
   }
   private seat(s?: { id: number; name?: string; token?: number }) {
     if (!this.link) return;
@@ -79,9 +87,9 @@ export class Session {
 
   /* ---------- rooms ---------- */
   open(link: Link) {
-    this.link?.close(); this.clear(); this.link = link; this.real = null; this.own = this.got = this.shown = 0; this.best = Infinity; this.pingAt = 0; st.room.value = null; st.game.value = null; st.saved.value = null; st.log.value = []; st.offline.value = link.local; st.line.value = 'connecting';
+    this.link?.close(); this.clear(); this.link = link; this.real = null; this.own = this.got = this.shown = 0; this.best = Infinity; this.pingAt = 0; st.room.value = null; st.game.value = null; st.saved.value = null; st.log.value = []; st.chat.value = []; st.unread.value = 0; st.offline.value = link.local; st.line.value = 'connecting';
     link.start({ msg: (m) => { if (this.link === link) this.message(m); }, status: (s) => {
-      if (this.link !== link) return; if (s !== 'closed') { st.line.value = s; if (s === 'open') { this.best = Infinity; this.pingAt = 0; } return; } const had = !!this.real; this.gone(); st.toast(had ? 'The connection is gone.' : 'The server cannot be reached.');
+      if (this.link !== link) return; if (s !== 'closed') { st.line.value = s; if (s === 'open') { this.best = Infinity; this.pingAt = 0; } return; } const had = !!this.real; this.gone(); st.toast(text(had ? 'tLine' : 'tServer'));
     } });
   }
   private gone() {
@@ -98,10 +106,11 @@ export class Session {
         if (hidden()) this.flush(); else void this.run(); break;
       }
       case 'game': if (m.n === this.got && st.game.value) break; this.clear(); this.got = this.shown = m.n; this.keep(m.s); this.table?.set(m.s, this.seats); this.quiet(); break;
-      case 'no': if (m.why) { st.toast(m.why); this.sound?.ui('no'); } this.last = ''; break;
-      case 'emote': st.react(m.id, m.n); this.sound?.ui(`emote:${m.n}`); break;
+      case 'no': if (m.why) { st.toast(why(m.why)); this.sound?.ui('no'); } this.last = ''; break;
+      case 'emote': st.react(m.id, m.n); this.talk(m.id, '', m.n); this.sound?.ui(`emote:${m.n}`); break;
+      case 'chat': this.talk(m.id, m.text, -1); this.sound?.ui('pick'); break;
       case 'pong': { const now = clock(), rtt = now - m.c; this.rtt = this.rtt ? this.rtt * 0.7 + rtt * 0.3 : rtt; st.ping.value = Math.round(this.rtt); if (rtt < this.best * 1.2) { this.best = Math.min(this.best, rtt); this.offset = m.s + rtt / 2 - now; } break; }
-      case 'error': this.gone(); st.toast(m.msg);
+      case 'error': this.gone(); st.toast(why(m.msg));
     }
   }
   private state(s: BusinessRoom, now: number) {
@@ -118,7 +127,8 @@ export class Session {
   /** Forgets what is still waiting to be shown. */
   private clear() { this.life++; this.queue = []; this.plan = 0; this.busy = this.hurry = false; this.skip?.(); this.skip = null; st.showing.value = null; }
   private keep(s: GameState) { st.game.value = s; this.left = { ms: s.left, at: clock() }; }
-  private say(e: GameEvent) { const w = words(e); if (w) st.log.value = [...st.log.value.slice(1 - LINES), { id: ++this.lines, ...w }]; }
+  private say(e: GameEvent) { st.log.value = [...st.log.value.slice(1 - LINES), { id: ++this.lines, e }]; }
+  private talk(seat: number, text: string, n: number) { st.chat.value = [...st.chat.value.slice(1 - LINES), { id: ++this.lines, seat, text, n }]; if (st.panel.value !== 'chat' && !st.mine.value.includes(seat)) st.unread.value++; }
   private async run() {
     if (this.busy) return; this.busy = true; const life = this.life;
     while (this.queue.length) {
@@ -155,7 +165,7 @@ export class Session {
 
   /* ---------- moves and the clock ---------- */
   private play(a: Action) {
-    const g = st.game.value, link = this.link, t = clock(); if (!g || !link) return; if (st.line.value === 'lost') { st.toast('No connection. Wait a moment.'); return; }
+    const g = st.game.value, link = this.link, t = clock(); if (!g || !link) return; if (st.line.value === 'lost') { st.toast(text('tWait')); return; }
     // The same button twice before the answer is there counts once.
     const key = JSON.stringify(a) + this.shown; if (key === this.last && t - this.lastAt < 900) return; this.last = key; this.lastAt = t; const m = st.mine.value;
     link.send({ t: 'play', n: this.shown, a }, a.a === 'withdraw' && g.offer ? g.offer.from : m.includes(g.asked) ? g.asked : st.me.value); link.pump?.(t);

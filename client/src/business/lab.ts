@@ -1,59 +1,78 @@
-/** Development only: the table without a server. businesslab.html?state=empty|lobby|start|mid|end &q=low|medium|high &at=<square> &zoom= &play=dice|walk|back|carry|card|pay|go|deed|auction|jail|free|build|hotel|unbuild|mortgage|bankrupt|over|turn|first|bots &speed=1|2|3 &loop=1
- *  One model alone: ?model=places.agra &yaw= &dist= &low=1   In the page: lab.table, lab.state, lab.play('dice'), lab.step(event). */
-import { lasts } from '../../../shared/business/pace.ts';
+/** Development only: looks at the figures. modelslab.html shows everything; ?m=boy&color=%234fbf3a&walk=1&yaw=40&size=80&el=40 one of them (size: pixels for one unit).
+ *  m: an avatar, house1..house4, jail, die, coin, or a small thing. mood=happy|sad|jail. For scripts: lab.shot(...) gives a transparent picture. */
 import * as THREE from 'three';
-import { DEEDS } from '../../../shared/business/board.ts';
-import { think } from '../../../shared/business/bot.ts';
-import { Business, copy } from '../../../shared/business/game.ts';
-import type { BusinessSeat } from '../../../shared/business/protocol.ts';
-import type { GameEvent, GameState } from '../../../shared/business/types.ts';
-import { edges, pictures, settings, type Quality } from './store.ts';
-import { Eye } from './view/camera.ts';
-import { at, loadSet, put } from './view/geo.ts';
-import { Pipeline, U } from './view/gl.ts';
-import { Thing } from './view/parts.ts';
-import { spot } from './view/place.ts';
-import { Table } from './view/table.ts';
+import { GROUPS, PLAYER_COLORS, TOKENS } from '../../../shared/business/types.ts';
+import type { Mood } from './view/api.ts';
+import { FINE, ground, light, models, setFine, shape, toy } from './view/models.ts';
+import { ICONS, plateOf } from './view/models/icons.ts';
+import { Clay, ink } from './view/models/clay.ts';
 
-const o = Object.fromEntries(new URLSearchParams(location.search)), N = (k: string, d: number) => (o[k] === undefined ? d : Number(o[k])), canvas = document.getElementById('view') as HTMLCanvasElement, say = document.getElementById('say')!, wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-settings.value = { ...settings.value, quality: (o.q as Quality) ?? 'auto', follow: o.follow !== '0', speed: N('speed', 1) }; if (o.edges) { const [l, t, r, b] = o.edges.split(',').map(Number) as [number, number, number, number]; edges.value = { l, t, r, b }; }
-const seats: BusinessSeat[] = ['Asha', 'Ravi', 'Meera', 'Kabir'].slice(0, N('players', 4)).map((name, i) => ({ id: i + 1, name, token: i, bot: true, online: true, ready: true, wins: 0 }));
-let seed = N('seed', 7); const random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-/** A real game, played by bots up to there. */
-function game(turns: number): Business { const g = new Business({ players: seats.map((q) => ({ id: q.id, token: q.token })), cash: 40000, minutes: 0 }, random); for (let n = 0; n < 6000 && g.state.round < turns && g.state.phase !== 'over'; n++) if (g.act(g.state.asked, think(g.state, g.state.asked, 1, random))) break; g.take(); return g; }
-
-if (o.model) {
-  // One model on a small round table, with the light and the ink of the game.
-  const pipe = new Pipeline(canvas, false), eye = new Eye(), scene = new THREE.Scene(), [set, id] = o.model.split('.') as [string, string], m = (await loadSet(set)).get(id); if (!m) say.textContent = `no model ${o.model}`; pipe.r.setClearColor('#d8efe2', 1);
-  const t = new Thing().set(m ? put(m, at(0, 0, 0, (N('yaw', 0) * Math.PI) / 180)) : []); scene.add(t.node); const w = innerWidth, h = innerHeight, r = t.sphere?.radius ?? 0.5; let a = 0;
-  t.detail(o.low !== '1'); pipe.size(w, h, Math.min(2, devicePixelRatio), 2048, true); eye.fit(w, h, edges.value, false); const c = eye.cam;
-  const { solid } = await import('./view/gl.ts'), { box, join } = await import('./view/geo.ts'); const g = new THREE.Mesh(join([{ shape: box('paper', '#d8efe2', 60, 0.1, 60), m: at(0, -0.1, 0) }], false), solid); scene.add(g); U.uPool.value.set(0, 0, 100, 200);
-  const draw = () => { const d = (r * 2.6 * N('dist', 1)) / Math.tan((c.fov * Math.PI) / 360) / 2 * (w < h ? h / w : 1), y = t.sphere?.center.y ?? 0.3, p = (N('pitch', 42) * Math.PI) / 180, q = Math.PI / 4 + a; c.position.set(Math.cos(p) * Math.sin(q) * d, y + Math.sin(p) * d, Math.cos(p) * Math.cos(q) * d); c.near = d * 0.3; c.far = d * 3; c.clearViewOffset(); c.lookAt(0, y, 0); c.updateProjectionMatrix(); c.updateMatrixWorld(); U.uInk.value = 1.9 / (h / 2 / Math.tan((c.fov * Math.PI) / 360)); pipe.r.info.reset(); pipe.shade(scene, true); pipe.draw(scene, c); say.textContent = m ? `${o.model}: ${pipe.r.info.render.triangles} triangles drawn` : `no model ${o.model}`; };
-  draw(); if (o.spin) { const f = () => { a += 0.01; draw(); requestAnimationFrame(f); }; f(); } else canvas.addEventListener('pointermove', (e) => { if (e.buttons) { a -= e.movementX * 0.01; draw(); } }); Object.assign(window, { lab: { ready: true, turn: (v: number) => { a = v; draw(); } } });
-} else {
-  const table = new Table(), kind = o.state ?? 'mid', b = kind === 'start' ? game(0) : kind === 'mid' || kind === 'full' ? game(N('turns', kind === 'full' ? 3 : 60)) : kind === 'end' ? game(9999) : null; let s: GameState | null = b ? copy(b.state) : null;
-  // The most that can stand on the table: every house and hotel of the bank, every deed owned, nobody bankrupt.
-  if (kind === 'full' && s) { let hotels = 12, left = 32; for (const [i, d] of s.deeds.entries()) if (d) { d.owner = 1 + (i % 4); d.mortgaged = false; d.houses = DEEDS[i]!.kind !== 'city' ? 0 : hotels > 0 ? (hotels--, 4) : Math.min(3, left); if (d.houses < 4) left -= d.houses; } s.houses = s.hotels = 0; s.players.forEach((p, k) => { p.at = [1, 39, 24, 16][k]!; p.jailed = false; p.out = 0; p.cash = 38650; }); } let info = '';
-  await table.start(canvas, (f) => { say.textContent = `${Math.round(f * 100)} %`; }); table.set(s, kind === 'empty' ? [] : seats); table.onPick = (i) => { info = `space ${i}`; }; const speed = () => settings.value.speed;
-  const step = (e: GameEvent, change: (q: GameState) => void = () => {}) => { const q = copy(s!); change(q); s = q; return table.play({ e, s: q }, seats, speed()); };
-  /** Made-up events, each one leaves a state that fits. */
-  const acts: Record<string, () => Promise<void>> = {
-    dice: () => { const a = 1 + Math.floor(random() * 6), c = 1 + Math.floor(random() * 6); return step({ k: 'dice', id: s!.turn || 1, a, b: c, why: 'move' }, (q) => { q.dice = [a, c]; }); },
-    walk: () => { const p = s!.players.find((q) => !q.out)!, n = N('n', 7), to = (p.at + n) % 40; return step({ k: 'move', id: p.id, from: p.at, to, steps: n, straight: false }, (q) => { q.players.find((z) => z.id === p.id)!.at = to; }); },
-    back: () => { const p = s!.players[1]!, to = (p.at + 37) % 40; return step({ k: 'move', id: p.id, from: p.at, to, steps: -3, straight: false }, (q) => { q.players[1]!.at = to; }); },
-    carry: () => { const p = s!.players[0]!; return step({ k: 'move', id: p.id, from: p.at, to: 24, steps: 0, straight: true }, (q) => { q.players[0]!.at = 24; }); },
-    card: () => step({ k: 'card', id: 1, deck: random() < 0.5 ? 'chance' : 'community', n: Math.floor(random() * 11) }), pay: () => step({ k: 'pay', from: 1, to: 3, amount: 3750, why: 'rent' }, (q) => { q.players[0]!.cash -= 3750; q.players[2]!.cash += 3750; }), go: () => step({ k: 'pay', from: 0, to: 2, amount: 2000, why: 'go' }, (q) => { q.players[1]!.cash += 2000; }),
-    deed: () => { const i = s!.deeds.findIndex((d) => d && !d.owner); if (i < 0) return Promise.resolve(); return step({ k: 'deed', deed: i, from: 0, to: 4, why: 'price' }, (q) => { q.deeds[i]!.owner = 4; }); },
-    auction: async () => { const i = s!.deeds.findIndex((d) => d && !d.owner); if (i < 0) return; await step({ k: 'auction', deed: i }, (q) => { q.phase = 'auction'; q.auction = { deed: i, bid: 0, by: 0, in: [1, 2, 3, 4] }; }); await step({ k: 'bid', id: 2, to: 100 }); await wait(400); await step({ k: 'unsold', deed: i }, (q) => { q.auction = null; q.phase = 'end'; }); },
-    jail: () => step({ k: 'jail', id: 2 }, (q) => { q.players[1]!.at = 10; q.players[1]!.jailed = true; }), free: () => step({ k: 'free', id: 2, how: 'fine' }, (q) => { q.players[1]!.at = 10; q.players[1]!.jailed = false; }),
-    build: () => { const i = s!.deeds.findIndex((d, n) => d && n < 10 && d.houses < 3 && n !== 5); return step({ k: 'build', id: 1, deed: i, houses: s!.deeds[i]!.houses + 1 }, (q) => { q.deeds[i]!.owner ||= 1; q.deeds[i]!.houses++; }); }, hotel: () => step({ k: 'build', id: 1, deed: 9, houses: 4 }, (q) => { q.deeds[9]!.owner ||= 1; q.deeds[9]!.houses = 4; }), unbuild: () => step({ k: 'unbuild', id: 1, deed: 9, houses: 3 }, (q) => { q.deeds[9]!.owner ||= 1; q.deeds[9]!.houses = 3; }),
-    mortgage: () => { const i = s!.deeds.findIndex((d) => d && d.owner && !d.houses && !d.mortgaged); if (i < 0) return Promise.resolve(); return step({ k: 'mortgage', id: s!.deeds[i]!.owner, deed: i, on: true }, (q) => { q.deeds[i]!.mortgaged = true; }); },
-    bankrupt: () => step({ k: 'bankrupt', id: 3, to: 1 }, (q) => { q.players[2]!.out = 4; q.players[2]!.cash = 0; }), over: () => step({ k: 'over', id: 1 }, (q) => { q.phase = 'over'; q.result = [{ id: 1, worth: 90000 }]; }), first: () => step({ k: 'first', id: 1 }, (q) => { q.turn = 1; }), turn: () => { const l = s!.players.filter((q) => !q.out), n = l[(l.findIndex((q) => q.id === s!.turn) + 1) % l.length]!.id; return step({ k: 'turn', id: n }, (q) => { q.turn = n; }); },
-    /** Bots play a real game on the table. */
-    bots: async () => { const g = b!; for (let n = 0; n < N('moves', 400) && g.state.phase !== 'over'; n++) { if (g.act(g.state.asked, think(g.state, g.state.asked, 1, random))) break; for (const q of g.take()) { info = JSON.stringify(q.e); s = q.s; await table.play(q, seats, speed()); } await wait(N('pause', 250) / speed()); } },
-  };
-  const play = async (k: string) => { const f = acts[k]; if (!f || !s) throw new Error(`play=${Object.keys(acts).join('|')}`); const t = performance.now(); await f(); return Math.round(performance.now() - t); };
-  if (o.at) table.look(N('at', 0)); if (o.mark) table.mark(o.mark.split(',').map(Number));
-  let was = -1, t0 = performance.now(); setInterval(() => { const d = table.debug(), n = performance.now(), per = was < 0 ? 0 : ((d.pictures - was) * 1000) / (n - t0); was = d.pictures; t0 = n; if (o.say !== '0') say.textContent = `${per.toFixed(0)} pictures/s, ${d.draws} draws, ${d.triangles} triangles, ${d.ms.toFixed(1)} ms, ${d.size.join('x')} ${d.tier}  ${info}${d.missing.length ? `\nmissing: ${d.missing.join(' ')}` : ''}`; else say.textContent = ''; }, 1000);
-  Object.assign(window, { lab: { ready: true, table, play, step, lasts, spot, get state() { return s; }, pictures, edges, settings } }); if (o.play) do await play(o.play); while (o.loop && (await wait(500), true));
+const q = new URLSearchParams(location.search), num = (k: string, d: number) => Number(q.get(k) ?? d), canvas = document.getElementById('view') as HTMLCanvasElement, say = document.getElementById('say')!;
+const r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true }), scene = new THREE.Scene(), cam = new THREE.OrthographicCamera(), lamp = light(scene, r, 'high'), floor = ground(60, 60), stand = new THREE.Group(); scene.add(stand, floor);
+const THINGS = ['club', 'rest', 'salary', 'gift', 'moneybag', 'bill', 'question'] as const;
+/** One thing to look at. */
+export interface Look { m: string; color?: string; walk?: number; mood?: Mood; t?: number; yaw?: number; at?: [number, number]; scale?: number; rise?: number; door?: number; y?: number; pitch?: number; roll?: number }
+function make(o: Look): THREE.Object3D {
+  const color = o.color ?? PLAYER_COLORS[0]; let n: THREE.Object3D;
+  if (TOKENS.some((t) => t.id === o.m)) { const a = models.avatar(o.m, color); if (o.walk !== undefined) a.walk(o.walk, 1); else a.mood(o.mood ?? 'stand', o.t ?? 0.4); n = a.node; }
+  else if (/^house\d$/.test(o.m)) { const b = models.building(Number(o.m[5]) as 1, o.color ?? GROUPS[0].color); b.rise(o.rise ?? 1); n = b.node; n.position.y = 0.006; }
+  else if (o.m === 'jail') { const j = models.jail(); j.door(o.door ?? 0); n = j.node; }
+  else if (o.m === 'plate') n = new THREE.Mesh(shape('plate', plateOf), toy);
+  else if (o.m === 'white') n = new THREE.Mesh(new Clay(3).ball([0, 0.5, 0], 0.5, ink('#ffffff', 0.9)).build(), toy);
+  else if (ICONS[o.m] && !ICONS[o.m]!.list) n = new THREE.Mesh(shape(`icon:${o.m}`, ICONS[o.m]!.make), toy);
+  else n = o.m === 'die' ? models.die() : o.m === 'coin' ? models.coin() : models.thing(o.m as 'club');
+  const g = new THREE.Group(); g.add(n); g.rotation.set((o.pitch ?? 0) * Math.PI / 180, (o.yaw ?? 0) * Math.PI / 180, (o.roll ?? 0) * Math.PI / 180, 'YXZ'); g.position.set(o.at?.[0] ?? 0, o.y ?? 0, o.at?.[1] ?? 0); g.scale.setScalar(o.scale ?? 1); return g;
 }
+/** el: how far the camera looks down, unit: pixels for one unit, mid: what stands in the middle [x, y, z]. */
+interface View { w: number; h: number; unit: number; el?: number; mid?: [number, number, number]; shadow?: boolean; back?: string; ratio?: number }
+function look(list: Look[], v: View) {
+  stand.clear(); for (const o of list) stand.add(make(o)); floor.visible = v.shadow !== false; r.setPixelRatio(v.ratio ?? 1); r.setSize(v.w, v.h); r.setClearColor(v.back ?? '#000000', v.back ? 1 : 0);
+  const a = (v.el ?? 40) * Math.PI / 180, m = v.mid ?? [0, 0.5, 0], w = v.w / v.unit / 2, h = v.h / v.unit / 2; cam.left = -w; cam.right = w; cam.top = h; cam.bottom = -h; cam.near = 0.1; cam.far = 100; cam.position.set(m[0], m[1] + Math.sin(a) * 40, m[2] + Math.cos(a) * 40); cam.lookAt(...m); cam.updateProjectionMatrix();
+  lamp.cover(w * 2 + 1, h * 3, m[0], m[2]); r.render(scene, cam); const i = r.info.render; return { calls: i.calls, triangles: i.triangles };
+}
+/** Where the camera has to look, and how near, so that these things just fill a picture (edge: free part at each side). */
+function fit(list: Look[], w: number, h: number, el: number, edge = 0.04): View {
+  const a = el * Math.PI / 180, v = new THREE.Vector3(), lo = [9, 9], hi = [-9, -9]; stand.clear(); for (const o of list) stand.add(make(o)); stand.updateMatrixWorld(true);
+  stand.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) for (let i = 0, n = m.geometry.getAttribute('position').count; i < n; i++) { m.getVertexPosition(i, v).applyMatrix4(m.matrixWorld); const q = [v.x, v.y * Math.cos(a) - v.z * Math.sin(a)]; for (const k of [0, 1]) { lo[k] = Math.min(lo[k]!, q[k]!); hi[k] = Math.max(hi[k]!, q[k]!); } } });
+  return { w, h, el, unit: Math.min(w / (hi[0]! - lo[0]!), h / (hi[1]! - lo[1]!)) * (1 - edge * 2), mid: [(lo[0]! + hi[0]!) / 2, (lo[1]! + hi[1]!) / 2 / Math.cos(a), 0], shadow: false };
+}
+/** One of the small pictures for the buttons. */
+const icon = (name: string, size: number, type = 'image/webp', quality = 0.86) => { const d = ICONS[name]!, list: Look[] = d.list ?? [{ m: name, yaw: d.yaw, pitch: d.pitch }]; setFine(1.6); const v = fit(list, size, size, d.el ?? 20); return shot(list, v, type, quality, 1.6); };
+/** Head and shoulders of everybody in every colour: six columns (TOKENS) and four rows (seats). */
+async function faces(size: number, quality = 0.86): Promise<string> {
+  const c = document.createElement('canvas'); c.width = size * 6; c.height = size * 4; const x = c.getContext('2d')!;
+  for (const [i, t] of TOKENS.entries()) for (const [k, color] of PLAYER_COLORS.entries()) { const list: Look[] = [{ m: t.id, color, yaw: t.id === 'auto' ? 24 : 14, t: 0, mood: 'stand' }]; setFine(1.6); const all = fit(list, size, size, 16, 0.05), v: View = t.id === 'auto' ? all : t.id === 'elephant' ? { ...all, unit: size / 0.99, mid: [0.01, 0.66, 0.1] } : { ...all, unit: size / 0.82, mid: [0, 0.815, 0] }, m = new Image(); m.src = await shot(list, v, 'image/png', 1, 1.6); await m.decode(); x.drawImage(m, i * size, k * size); }
+  return c.toDataURL('image/webp', quality);
+}
+/** A finished picture, drawn twice as big and made smaller, for soft edges. */
+async function shot(list: Look[], v: View, type = 'image/webp', quality = 0.9, fine = 2): Promise<string> {
+  setFine(fine); look(list, { ...v, ratio: 2 }); const c = document.createElement('canvas'); c.width = v.w; c.height = v.h; const x = c.getContext('2d')!; x.imageSmoothingQuality = 'high'; x.drawImage(canvas, 0, 0, v.w, v.h); setFine(FINE); return c.toDataURL(type, quality);
+}
+const [GREEN, ORANGE, YELLOW, BLUE] = PLAYER_COLORS;
+/** Four friends and the rickshaw on a piece of the board, with houses, dice and coins. */
+const PARTY: Look[] = [
+  { m: 'plate' }, { m: 'house4', color: GROUPS[3].color, at: [-1.38, -0.8], scale: 1.36 }, { m: 'house1', color: GROUPS[0].color, at: [-0.2, -1.0], scale: 1.28 }, { m: 'house3', color: GROUPS[2].color, at: [1.22, -0.84], scale: 1.42 },
+  { m: 'cap', color: GREEN, at: [-1.36, 0.22], yaw: 14, mood: 'happy', t: 0.02, y: 0.01 }, { m: 'boy', color: YELLOW, at: [-0.52, 0.42], yaw: 8, mood: 'happy', t: 0.3 }, { m: 'girl', color: ORANGE, at: [0.3, 0.3], yaw: -6, walk: 2.35 }, { m: 'glasses', color: BLUE, at: [0.98, 0.02], yaw: -12, mood: 'happy', t: 0.6 }, { m: 'auto', color: GREEN, at: [1.56, 0.56], yaw: -32, scale: 1.12 },
+  { m: 'die', at: [-1.72, 0.94], scale: 0.44, y: 0.23, yaw: 32 }, { m: 'die', at: [-1.12, 1.06], scale: 0.44, y: 0.23, yaw: -24, roll: 90 }, { m: 'coin', at: [0.42, 1.03], scale: 0.38, y: 0.2, yaw: 24, pitch: -14 }, { m: 'coin', at: [0.78, 1.12], scale: 0.36, y: 0.035, pitch: -90 }, { m: 'coin', at: [0.88, 1.07], scale: 0.36, y: 0.085, pitch: -90, roll: 40 }, { m: 'gift', at: [-0.34, 1.04], scale: 0.52 },
+];
+const AIR: Look[] = [{ m: 'coin', at: [-0.82, 0.4], y: 2.05, scale: 0.36, yaw: 30, pitch: -12 }, { m: 'coin', at: [-0.12, 0.3], y: 2.36, scale: 0.42, yaw: -24, pitch: 10 }, { m: 'coin', at: [0.62, 0.3], y: 2.06, scale: 0.36, yaw: 18, pitch: -20 }, { m: 'coin', at: [1.9, 0.2], y: 1.92, scale: 0.34, yaw: -30 }];
+const hero = (w = 900, h = 700, quality = 0.84) => { const list = [...PARTY, ...AIR]; setFine(2); return shot(list, fit(list, w, h, 27, 0.015), 'image/webp', quality, 2); };
+/** The shelf picture: bright sky with rays; figures below and on the right, the upper left is free for the logo. */
+async function shelf(w = 880, h = 528, quality = 0.82): Promise<string> {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d')!, g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#a9d9fa'); g.addColorStop(0.55, '#6db4ec'); g.addColorStop(1, '#2f78c6'); x.fillStyle = g; x.fillRect(0, 0, w, h);
+  const cx = w * 0.27, cy = h * 0.2; for (let i = 0; i < 18; i++) { const a = i / 18 * Math.PI * 2; x.beginPath(); x.moveTo(cx, cy); x.arc(cx, cy, w * 1.2, a, a + 0.15); x.closePath(); x.fillStyle = 'rgba(255,255,255,.11)'; x.fill(); } const b = x.createRadialGradient(cx, cy, 0, cx, cy, w * 0.46); b.addColorStop(0, 'rgba(255,255,255,.95)'); b.addColorStop(0.45, 'rgba(240,249,255,.6)'); b.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = b; x.fillRect(0, 0, w, h);
+  const list: Look[] = [PARTY[0]!, { m: 'house4', color: GROUPS[3].color, at: [1.46, -0.72], scale: 1.36 }, { m: 'house1', color: GROUPS[0].color, at: [0.36, -0.98], scale: 1.08 }, { m: 'cap', color: GREEN, at: [-0.98, 0.16], yaw: 14, mood: 'happy', t: 0.02 }, { m: 'boy', color: YELLOW, at: [-0.2, 0.4], yaw: 6, walk: 2.35 }, { m: 'girl', color: ORANGE, at: [0.56, 0.28], yaw: -8, mood: 'happy', t: 0.3 }, { m: 'glasses', color: BLUE, at: [1.92, 0.16], yaw: -16 }, { m: 'auto', color: GREEN, at: [1.3, 0.56], yaw: -28, scale: 1.05 }, { m: 'die', at: [-1.76, 0.5], scale: 0.5, y: 0.26, yaw: 32 }, { m: 'die', at: [-1.42, 1.02], scale: 0.46, y: 0.24, yaw: -24, roll: 90 }, { m: 'coin', at: [0.12, 1.04], scale: 0.36, y: 0.19, yaw: 24, pitch: -14 }, { m: 'coin', at: [0.5, 1.1], scale: 0.36, y: 0.035, pitch: -90 }];
+  const m = new Image(); m.src = await shot(list, { w, h, unit: w / 4.62, el: 27, mid: [0.02, 0.84, 0], shadow: false }, 'image/png', 1, 2); await m.decode(); x.shadowColor = 'rgba(16,48,92,.45)'; x.shadowBlur = 24; x.shadowOffsetY = 12; x.drawImage(m, 0, 0); return c.toDataURL('image/webp', quality);
+}
+/** Triangles of each. */
+const count = (o: Look) => { let n = 0, d = 0; make(o).traverse((k) => { const m = k as THREE.Mesh; if (m.isMesh) { n += m.geometry.index!.count / 3; d++; } }); return { triangles: n, draws: d }; };
+const all: Look[] = TOKENS.flatMap((t, i) => [0, 1, 2, 3].map((k): Look => ({ m: t.id, color: PLAYER_COLORS[k]!, at: [-4.4 + i * 1.2, -2 + k * 1.3], walk: k === 3 ? 0.5 : undefined, yaw: k === 1 ? 50 : k === 2 ? -50 : 0 })));
+const everything = (): Look[] => [...all, ...[1, 2, 3, 4].map((k): Look => ({ m: `house${k}`, color: GROUPS[k - 1]!.color, at: [3.4 + ((k - 1) % 2) * 1.5, -1.8 + (k > 2 ? 1.5 : 0)] })), { m: 'jail', at: [3.6, 1.6] }, ...THINGS.map((m, i): Look => ({ m, at: [-4 + i * 1.3, 3.4] })), { m: 'die', at: [5.2, 1.2], scale: 0.6, y: 0.3, yaw: 30 }, { m: 'coin', at: [5.2, 2.2], scale: 0.6, y: 0.3, yaw: 20 }];
+const want = q.get('m'), t0 = performance.now();
+function draw() {
+  const t = (performance.now() - t0) / 1000; let i;
+  if (want) i = look([{ m: want, color: q.get('color') ?? undefined, walk: q.has('walk') ? t * num('walk', 1) * 3 : undefined, mood: (q.get('mood') as Mood) ?? undefined, t, yaw: num('yaw', 0) + t * num('spin', 0), door: 0.5 - 0.5 * Math.cos(t), rise: q.has('rise') ? (t * 0.6) % 1.6 : 1 }], { w: innerWidth, h: innerHeight, unit: num('size', 200), el: num('el', 40), back: '#dfeaf6', ratio: devicePixelRatio });
+  else i = look(everything(), { w: innerWidth, h: innerHeight, unit: Math.min(innerWidth / 12, innerHeight / 7.5), el: num('el', 40), mid: [0, 0.3, 0.6], back: '#dfeaf6', ratio: devicePixelRatio });
+  say.textContent = `${i.calls} draws, ${i.triangles} triangles (with shadows)`; if (want && !q.has('still')) requestAnimationFrame(draw);
+}
+Object.assign(window, { lab: { look, shot, fit, icon, faces, hero, shelf, icons: Object.keys(ICONS), count, THREE, models, setFine, ready: true } }); if (!q.has('idle')) draw();

@@ -1,4 +1,4 @@
-/** Every sound of Indian Business, worked out from formulas: no audio files. A noise or a line of music is computed once into a buffer,
+/** Every sound of Business, worked out from formulas: no audio files. A noise or a line of music is computed once into a buffer,
  *  so that playing it costs a phone almost nothing. It sounds like the table looks: wood, paper, brass, plucked strings and a small tabla.
  *  No browser needed here; audio.ts plays it, noises.worker.ts computes it beside the page. The tune is our own. */
 import { Rng } from '../../../shared/rng.ts';
