@@ -6,7 +6,7 @@ import { TRACKS, trackOf } from '../shared/kart/tracks/index.ts';
 import { CLASSES, GO_TICK, HZ, KEY } from '../shared/kart/types.ts';
 import { World } from '../shared/kart/world.ts';
 
-const SKILL = [0.15, 0.9, 0.55, 0.15, 0.9, 0.55], race = (id: string, speed = 1, seed = 1, laps = 3) => new World(trackOf(id), { entries: SKILL.map((_, n) => ({ id: n + 1, racer: n, kart: (n + seed) % 6 })), speed, items: true, laps, seed });
+const SKILL = [0.15, 0.9, 0.55, 0.15, 0.9, 0.55], race = (id: string, speed = 1, seed = 1, laps = 3) => new World(trackOf(id), { entries: SKILL.map((_, n) => ({ id: n + 1, paint: n, car: (n + seed) % 6 })), speed, items: true, laps, seed });
 const start = (w: World) => { for (let i = 0; i < GO_TICK; i++) w.step(w.karts.map(() => ({ steer: 0, btn: 0 }))); return w; };
 
 test.each(TRACKS.map((t) => t.id))('%s: six bots of three skills finish in believable times', (id) => {
@@ -20,7 +20,7 @@ test.each(TRACKS.map((t) => t.id))('%s: six bots of three skills finish in belie
   }
 });
 test('the better driver is faster when luck stays out of it', () => {
-  const sum = new Map<number, number>(); for (const def of TRACKS) { const w = new World(trackOf(def.id), { entries: SKILL.map((_, n) => ({ id: n + 1, racer: n, kart: 2 })), speed: 1, items: false, laps: 2, seed: 1 }), bots = w.karts.map((k, n) => new Bot(SKILL[n]!, k.id)); for (let i = 0; i < HZ * 200 && !w.over; i++) w.step(w.karts.map((k, j) => bots[j]!.think(w, k, j))); w.karts.forEach((k, n) => sum.set(SKILL[n]!, (sum.get(SKILL[n]!) ?? 0) + k.done)); }
+  const sum = new Map<number, number>(); for (const def of TRACKS) { const w = new World(trackOf(def.id), { entries: SKILL.map((_, n) => ({ id: n + 1, paint: n, car: 2 })), speed: 1, items: false, laps: 2, seed: 1 }), bots = w.karts.map((k, n) => new Bot(SKILL[n]!, k.id)); for (let i = 0; i < HZ * 200 && !w.over; i++) w.step(w.karts.map((k, j) => bots[j]!.think(w, k, j))); w.karts.forEach((k, n) => sum.set(SKILL[n]!, (sum.get(SKILL[n]!) ?? 0) + k.done)); }
   expect(sum.get(0.15)!).toBeGreaterThan(sum.get(0.55)! * 1.02); expect(sum.get(0.55)!).toBeGreaterThan(sum.get(0.9)! * 1.02);
 });
 test('bots take the other ways too, not always', () => {
@@ -46,8 +46,8 @@ test('steering help: nothing on a good way, back onto the road before the edge',
     const off = [0, 0]; let same = 0, all = 0;
     // Three people who look a little late and turn too little. The narrow shortcuts are meant to be risky and do not count.
     for (const lag of [8, 14, 18]) for (const help of [0, 1]) {
-      const w = new World(trackOf(def.id), { entries: [{ id: 1, racer: 0, kart: 2 }], speed: 1, items: false, laps: 1, seed: 1 }), k = w.karts[0]!, late: number[] = [], o = { x: 0, y: 0, z: 0, yaw: 0, nx: 0, ny: 1, nz: 0 };
-      for (let i = 0; i < HZ * 80 && !k.done; i++) { const s = w.spots[0]!, p = ahead(w.track, s.path, s.s, 6 + k.speed * 0.3, 0, o); late.push(steerTo(k, p.x, p.z, 25)); let st = (late.length > lag ? late.shift()! : 0) * 0.62; if (help) { const q = steerHelp(w, k, 0, st); all++; if (q === st) same++; expect(Math.abs(q)).toBeLessThanOrEqual(1); st = q; } w.step([{ steer: Math.round(st * 127), btn: KEY.GAS }]); if (!k.path && !k.rescue && (w.events.some((e) => e.k === 'wall' || e.k === 'fall') || w.spots[0]!.on)) off[help]!++; }
+      const w = new World(trackOf(def.id), { entries: [{ id: 1, paint: 0, car: 2 }], speed: 1, items: false, laps: 1, seed: 1 }), k = w.karts[0]!, late: number[] = [], o = { x: 0, y: 0, z: 0, yaw: 0, nx: 0, ny: 1, nz: 0 };
+      for (let i = 0; i < HZ * 80 && !k.done; i++) { const s = w.spots[0]!, p = ahead(w.track, s.path, s.s, 6 + k.speed * 0.3, 0, o); late.push(steerTo(k, p.x, p.z, 25)); let st = (late.length > lag ? late.shift()! : 0) * 0.62; if (help) { const q = steerHelp(w, k, 0, st); all++; if (q === st) same++; expect(Math.abs(q)).toBeLessThanOrEqual(1); st = q; } w.step([{ steer: Math.round(st * 127), btn: KEY.GAS }]); if (!k.path && !k.rescue && (w.events.some((e) => e.k === 'wall' || e.k === 'fall') || (w.spots[0]!.on && Math.abs(w.spots[0]!.d) > w.spots[0]!.half) /* beyond the edge; over the gap of a jump is no mistake */)) off[help]!++; }
     }
     console.log(`${def.id}: ${off[0]} contacts without help, ${off[1]} with it, untouched ${((same / all) * 100).toFixed(0)}% of the time`);
     expect(off[1]!, def.id).toBeLessThanOrEqual(off[0]! + 5); expect(same / all).toBeGreaterThan(0.6); sum = [sum[0]! + off[0]!, sum[1]! + off[1]!];

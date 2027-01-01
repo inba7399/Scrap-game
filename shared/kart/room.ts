@@ -1,10 +1,10 @@
-/** One Patchwork Prix room, from the lobby to the winner of the cup. It does not know about sockets: the server, the browser
+/** One Die-Cast Dash room, from the lobby to the winner of the cup. It does not know about sockets: the server, the browser
  *  (playing alone, without internet) and the tests all drive it the same way. `now` is any clock in milliseconds that only goes forward. */
 import { Rng } from '../rng.ts';
 import { Bot } from './bot.ts';
 import { address, type Finish, type KartClientMsg, type KartPhase, type KartRoom as State, type KartSeat, type KartServerMsg, MS, packSnap, readInput, setupOf, type Told } from './protocol.ts';
 import { TRACKS, trackDef, trackOf } from './tracks/index.ts';
-import { CLASSES, type Drive, GO_TICK, HZ, KARTS, KEY, type KartState, MAX_KARTS, POINTS, RACERS } from './types.ts';
+import { CLASSES, type Drive, GO_TICK, HZ, CARS, KEY, type KartState, MAX_KARTS, POINTS, PAINTS } from './types.ts';
 import { World } from './world.ts';
 
 /** Seconds. go: from "everybody is ready" to tick 0. after: when the first person is home, the others have this long. seen: time to enjoy the finish. */
@@ -61,7 +61,7 @@ export class KartRoom {
   private tell(conn: number, m: KartServerMsg) { this.send(conn, JSON.stringify(m)); }
   private all(m: KartServerMsg) { const d = JSON.stringify(m); for (const c of this.conns.values()) if (c.online) this.send(c.id, d); }
 
-  join(conn: number, token: string, name: string, racer: number, kart: number, now: number): boolean {
+  join(conn: number, token: string, name: string, paint: number, car: number, now: number): boolean {
     this.now = now; let c = [...this.conns.values()].find((q) => q.token === token);
     if (c) {
       // The same person again. If the old line still lives (a second tab), it is told to stop, or both would fight for the seat.
@@ -70,23 +70,23 @@ export class KartRoom {
     } else {
       if (this.people.length >= MAX_KARTS) return false;
       const mine = this.takeBack(token); if (!mine && this.s.seats.length >= MAX_KARTS && this.open) this.dropBot();
-      c = { id: conn, token, seat: mine || this.addSeat(false, name, racer, kart), online: true, goneAt: 0, told: this.world?.tick ?? 0 };
+      c = { id: conn, token, seat: mine || this.addSeat(false, name, paint, car), online: true, goneAt: 0, told: this.world?.tick ?? 0 };
     }
     this.conns.set(conn, c); this.pickHost(); this.tell(conn, { t: 'welcome', code: this.s.code, me: c.seat }); this.dirty = true; return true;
   }
   /** People take the first free number from below, bots from above, so that numbers (and colours) stay different. */
-  private addSeat(bot: boolean, name: string, racer: number, kart: number): number {
+  private addSeat(bot: boolean, name: string, paint: number, car: number): number {
     const s = this.s, used = (id: number) => !!this.seat(id); let id = bot ? MAX_KARTS : 1; while (used(id) && id > 0) id += bot ? -1 : 1;
     const late = s.phase === 'load' || s.phase === 'race' || s.phase === 'score';
-    s.seats.push({ id, name: '', racer: 0, kart: KARTS[kart] ? kart : 0, bot, online: true, ready: bot, waiting: late, points: 0, wins: 0 }); const q = this.seat(id)!;
-    q.racer = -1; this.wantRacer(q, racer); q.name = bot ? RACERS[q.racer]!.name : cleanName(name); s.seats.sort((a, b) => a.id - b.id); return id;
+    s.seats.push({ id, name: '', paint: 0, car: CARS[car] ? car : 0, bot, online: true, ready: bot, waiting: late, points: 0, wins: 0 }); const q = this.seat(id)!;
+    q.paint = -1; this.wantPaint(q, paint); q.name = bot ? PAINTS[q.paint]!.bot : cleanName(name); s.seats.sort((a, b) => a.id - b.id); return id;
   }
-  /** Gives the racer, or the next one that no other person has. A bot that has it takes another. */
-  private wantRacer(q: KartSeat, racer: number, strict = false): boolean {
-    const by = (n: number) => this.s.seats.find((k) => k !== q && k.racer === n && (!k.bot || q.bot)), n = RACERS.length; let r = Number.isInteger(racer) && RACERS[racer] ? racer : 0;
+  /** Gives the paint, or the next one that no other person has. A bot that has it takes another. */
+  private wantPaint(q: KartSeat, paint: number, strict = false): boolean {
+    const by = (n: number) => this.s.seats.find((k) => k !== q && k.paint === n && (!k.bot || q.bot)), n = PAINTS.length; let r = Number.isInteger(paint) && PAINTS[paint] ? paint : 0;
     if (strict && by(r)) return false; for (let i = 0; by(r) && i < n; i++) r = (r + 1) % n;
-    const was = q.racer; q.racer = r; if (q.bot || !this.open) return true;
-    for (const b of this.s.seats) if (b.bot && b.racer === r) { b.racer = -1; this.wantRacer(b, was >= 0 ? was : r + 1); if (!this.standsIn.has(b.id)) b.name = RACERS[b.racer]!.name; }
+    const was = q.paint; q.paint = r; if (q.bot || !this.open) return true;
+    for (const b of this.s.seats) if (b.bot && b.paint === r) { b.paint = -1; this.wantPaint(b, was >= 0 ? was : r + 1); if (!this.standsIn.has(b.id)) b.name = PAINTS[b.paint]!.bot; }
     return true;
   }
   /** Seats of people who left in the middle of a cup: they keep their name. */ private standsIn = new Set<number>();
@@ -122,7 +122,7 @@ export class KartRoom {
       case 'leave': this.leave(conn); return;
       case 'seat':
         if (m.name !== undefined) me.name = cleanName(m.name);
-        if (this.open || me.waiting) { if (KARTS[m.kart!]) me.kart = m.kart!; if (m.racer !== undefined && m.racer !== me.racer && RACERS[m.racer] && !this.wantRacer(me, m.racer, true)) this.tell(conn, { t: 'no', why: `${RACERS[m.racer]!.name} is taken.` }); }
+        if (this.open || me.waiting) { if (CARS[m.car!]) me.car = m.car!; if (m.paint !== undefined && m.paint !== me.paint && PAINTS[m.paint] && !this.wantPaint(me, m.paint, true)) this.tell(conn, { t: 'no', why: `${PAINTS[m.paint]!.name} is taken.` }); }
         break;
       case 'ready': if (s.phase !== 'lobby') return; me.ready = !!m.on; break;
       case 'set': if (!host || s.phase !== 'lobby' || !m.s || typeof m.s !== 'object') return; this.set(m.s); break;
@@ -147,7 +147,7 @@ export class KartRoom {
   }
   private hurry(seconds: number) { const t = this.now + seconds * 1000; if (!this.s.ends || t < this.s.ends) { this.s.ends = t; this.dirty = true; } }
   private voted() { const p = this.people.filter((q) => q.online); if (this.s.phase === 'vote' && p.length && p.every((q) => this.s.votes[q.id])) this.hurry(TIME.voted); }
-  private addBot(guest = false) { const id = this.addSeat(true, '', this.rng.int(RACERS.length), this.rng.int(KARTS.length)); if (guest) this.guests.add(id); }
+  private addBot(guest = false) { const id = this.addSeat(true, '', this.rng.int(PAINTS.length), this.rng.int(CARS.length)); if (guest) this.guests.add(id); }
 
   /* ---------- the cup ---------- */
   private enter(p: KartPhase, seconds: number) { this.s.phase = p; this.s.ends = seconds ? this.now + seconds * 1000 : 0; this.dirty = true; }
@@ -162,8 +162,8 @@ export class KartRoom {
     if (!s.settings.fill) for (const id of [...this.guests]) this.dropSeat(id);
     while (s.seats.length > MAX_KARTS && this.dropBot()); if (s.settings.fill) while (s.seats.length < MAX_KARTS) this.addBot(true);
     this.renumber();
-    const seen = new Set<number>(this.people.map((q) => q.racer));
-    for (const q of s.seats) if (q.bot) { if (seen.has(q.racer)) { for (let r = 0; r < RACERS.length; r++) if (!seen.has(r)) { q.racer = r; break; } if (!this.standsIn.has(q.id)) q.name = RACERS[q.racer]!.name; } seen.add(q.racer); }
+    const seen = new Set<number>(this.people.map((q) => q.paint));
+    for (const q of s.seats) if (q.bot) { if (seen.has(q.paint)) { for (let r = 0; r < PAINTS.length; r++) if (!seen.has(r)) { q.paint = r; break; } if (!this.standsIn.has(q.id)) q.name = PAINTS[q.paint]!.bot; } seen.add(q.paint); }
     this.pickHost();
   }
   /** Whoever came while six others were driving got number 7 or more. As soon as there is room, numbers are 1 to 6 again. */

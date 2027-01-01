@@ -1,11 +1,12 @@
 import { describe, expect, test } from 'vitest';
-import { below, CRANE, driftBend, PAY, RESCUE, TIERS, turnRadius } from '../shared/kart/drive.ts';
-import { Track, type TrackDef } from '../shared/kart/track.ts';
-import { TRACKS, trackOf } from '../shared/kart/tracks/index.ts';
-import { CLASSES, GO_TICK, HZ, KARTS, KEY, type KartEvent, type KartState } from '../shared/kart/types.ts';
+import { below, CRANE, driftBend, frameOf, hold, PAY, RESCUE, TIERS, turnRadius } from '../shared/kart/drive.ts';
+import { newFrame, Track, type TrackDef } from '../shared/kart/track.ts';
+import { CLASSES, GO_TICK, HZ, CARS, KEY, type KartEvent, type KartState } from '../shared/kart/types.ts';
 import { World } from '../shared/kart/world.ts';
+import { hit } from '../shared/kart/items.ts';
+import { bowl, dice, looping, of, oval as ring, pilot, race, ROADS, run, set, spiral, ways } from './kart-help.ts';
 
-const { GAS, BRAKE, DRIFT } = KEY, none = { boxes: [], name: '', place: '', about: '', laps: 3 };
+const { GAS, BRAKE, DRIFT } = KEY, none = { boxes: [], name: '', world: 'garage' as const, place: '', about: '', laps: 3 };
 /** A flat field, 400 wide. */
 const FIELD = new Track({ ...none, id: 'field', floor: -20, road: { edge: 'open', lean: 0, pts: [[0, 0, 0, 400], [0, 0, 700], [600, 0, 1300], [1400, 0, 1300], [2000, 0, 700], [2000, 0, 0], [1400, 0, -600], [600, 0, -600]] } });
 /** A ring with open edges. Its first side is straight, 500 long: x 0, z from 0, a point every 100. */
@@ -13,7 +14,7 @@ const oval = (over: Partial<TrackDef['road']> = {}, more: Partial<TrackDef> = {}
 /** Goes over itself, 8 units up, with open edges. */
 const EIGHT = new Track({ ...none, id: 'eight', floor: -15, road: { edge: 'open', lean: 0, pts: [[0, 8, 0, 12], [0, 8, 60], [30, 6, 120], [90, 3, 120], [110, 0, 60], [60, 0, 20], [0, 0, 20], [-60, 0, 20], [-110, 0, -40], [-60, 4, -100], [0, 8, -60]] } });
 
-const make = (t = FIELD, kart = 2, speed = 1, n = 1) => { const w = new World(t, { entries: Array.from({ length: n }, (_, i) => ({ id: i + 1, racer: i, kart })), speed, items: false, laps: 3, seed: 1 }); w.tick = GO_TICK; return w; };
+const make = (t = FIELD, kart = 2, speed = 1, n = 1) => { const w = new World(t, { entries: Array.from({ length: n }, (_, i) => ({ id: i + 1, paint: i, car: kart })), speed, items: false, laps: 3, seed: 1 }); w.tick = GO_TICK; return w; };
 const kart = (w: World) => w.karts[0]!, go = (w: World, ticks: number, steer: number, btn: number, see?: (e: KartEvent, i: number) => void) => { for (let i = 0; i < ticks; i++) { w.step([{ steer, btn }]); if (see) for (const e of w.events) see(e, i); } return w; };
 const running = (t = FIELD, k = 2, c = 1) => go(make(t, k, c), 420, 0, GAS);
 /** Distance along the ring of a place on its straight side. */
@@ -23,13 +24,13 @@ const place = (w: World, s: number, d: number, v: number, up = 0) => { const k =
 const radius = (w: World, steer: number, btn: number) => { const k = kart(w); go(w, 90, steer, btn); let len = 0, turned = 0, h = Math.atan2(k.vx, k.vz); for (let i = 0; i < 60; i++) { go(w, 1, steer, btn); const q = Math.atan2(k.vx, k.vz); let e = q - h; e -= Math.round(e / (2 * Math.PI)) * 2 * Math.PI; turned += e; h = q; len += Math.hypot(k.vx, k.vz) / HZ; } return { r: len / Math.abs(turned), right: turned < 0 }; };
 
 describe('engine', () => {
-  test.each([0, 1, 2])('class %i: its top speed, 90 %% of it after about 3 s', (c) => {
-    const w = make(FIELD, 2, c), top = CLASSES[c]!.top; let t = 0; while (kart(w).speed < top * 0.9) { go(w, 1, 0, GAS); t++; } expect(t / HZ).toBeGreaterThan(2.4); expect(t / HZ).toBeLessThan(3.5);
+  test.each([0, 1, 2])('class %i: its top speed, 90 %% of it after about 2.4 s', (c) => {
+    const w = make(FIELD, 2, c), top = CLASSES[c]!.top; let t = 0; while (kart(w).speed < top * 0.9) { go(w, 1, 0, GAS); t++; } expect(t / HZ).toBeGreaterThan(1.8); expect(t / HZ).toBeLessThan(3.2);
     go(w, 400, 0, GAS); expect(kart(w).speed).toBeGreaterThan(top * 0.985); expect(kart(w).speed).toBeLessThan(top * 1.01);
   });
-  test('karts differ a little: top speed by 4 %, the quick ones start faster; ten buttons are worth 6 %', () => {
-    const v = KARTS.map((_, i) => kart(running(FIELD, i)).speed), early = KARTS.map((_, i) => kart(go(make(FIELD, i), 60, 0, GAS)).speed);
-    KARTS.forEach((q, i) => expect(v[i]! / 25).toBeCloseTo(1 + 0.02 * q.speed, 1)); expect(Math.max(...v) / Math.min(...v)).toBeLessThan(1.07); expect(early[4]!).toBeGreaterThan(early[0]! * 1.2);
+  test('karts differ a little: top speed by 5 %, the quick ones start faster; ten buttons are worth 6 %', () => {
+    const v = CARS.map((_, i) => kart(running(FIELD, i)).speed), early = CARS.map((_, i) => kart(go(make(FIELD, i), 60, 0, GAS)).speed);
+    CARS.forEach((q, i) => expect(v[i]! / 25).toBeCloseTo(1 + 0.012 * q.speed, 2)); expect(Math.max(...v) / Math.min(...v)).toBeLessThan(1.07); expect(early[4]!).toBeGreaterThan(early[7]! * 1.2);
     const w = running(); kart(w).buttons = 10; go(w, 300, 0, GAS); expect(kart(w).speed / 25).toBeCloseTo(1.06, 1);
   });
   test('rolls out, brakes within a second, then backs up', () => {
@@ -117,11 +118,11 @@ describe('air', () => {
   });
   test('a blast from below lifts it although it stands on the road', () => { const w = running(), k = kart(w); k.vy = 9; let high = 0; for (let i = 0; i < 60; i++) { go(w, 1, 0, GAS); high = Math.max(high, k.y); } expect(high).toBeGreaterThan(0.9); expect(k.ground).toBe(1); });
   test('never sinks through a road, however fast', () => {
-    for (const def of TRACKS) {
-      const t = trackOf(def.id), w = make(t), p = t.road;
+    for (const [id, t] of ROADS) {
+      const w = make(t), p = t.road;
       for (let i = 0; i < p.n; i += 23) {
-        if ([0, 10, 20, 30, 45].some((q) => p.gap[p.wrap(i + q)])) continue; const k = place(w, i * p.step, p.half[i]! * 0.3 * (i % 2 ? 1 : -1), 45, 4 + (i % 9)); Object.assign(k, { vy: -45, rescue: 0, air: 0, hop: 0, boost: 0, drift: 0 }); let landed = -1;
-        for (let q = 0; q < 24; q++) { go(w, 1, 0, GAS); const s = w.spots[0]!; if (k.ground && landed < 0) landed = q; if (s.on < 2) expect(k.y - s.y, `${def.id} sample ${i}`).toBeGreaterThan(-0.05); } expect(landed, `${def.id} sample ${i}`).toBeGreaterThanOrEqual(0); expect(landed).toBeLessThan(22); expect(k.rescue).toBe(0);
+        if ([0, 10, 20, 30, 45].some((q) => p.gap[p.wrap(i + q)] || p.loop[p.wrap(i + q)])) continue; const k = place(w, i * p.step, p.half[i]! * 0.3 * (i % 2 ? 1 : -1), 45, 4 + (i % 9)); Object.assign(k, { vy: -45, rescue: 0, air: 0, hop: 0, boost: 0, drift: 0 }); let landed = -1;
+        for (let q = 0; q < 24; q++) { go(w, 1, 0, GAS); const s = w.spots[0]!; if (k.ground && landed < 0) landed = q; if (s.on < 2) expect(k.y - s.y, `${id} sample ${i}`).toBeGreaterThan(-0.05); } expect(landed, `${id} sample ${i}`).toBeGreaterThanOrEqual(0); expect(landed).toBeLessThan(22); expect(k.rescue).toBe(0);
       }
     }
   });
@@ -152,13 +153,116 @@ test('spin, squash and battery take speed and control', () => {
   const w = running(), k = kart(w), yaw = k.yaw; k.spin = 66; go(w, 66, 127, GAS); expect(k.speed).toBeLessThan(8); expect(k.yaw).toBeCloseTo(yaw, 1); const a = running(); kart(a).squash = 96; go(a, 90, 0, GAS); expect(kart(a).speed).toBeLessThan(16); const z = running(); kart(z).zap = 200; go(z, 150, 0, GAS); expect(kart(z).speed / 25).toBeCloseTo(0.7, 1);
 });
 test('after the finish it drives on by itself, whatever is pressed', () => {
-  for (const def of TRACKS) { const w = make(trackOf(def.id)), k = kart(w); k.done = 1; k.lap = 3; let fell = 0; go(w, 60 * 60, 127, BRAKE | DRIFT, (e) => { if (e.k === 'fall') fell++; }); expect(fell).toBe(0); expect(w.distance(k) - 3 * w.track.length).toBeGreaterThan(900); }
+  for (const [id, t] of ROADS) { const w = make(t), k = kart(w); k.done = 1; k.lap = 3; let fell = 0; go(w, 60 * 60, 127, BRAKE | DRIFT, (e) => { if (e.k === 'fall') fell++; }); expect(fell, id).toBe(0); expect(w.distance(k) - 3 * w.track.length).toBeGreaterThan(900); }
 });
 test('a snapshot carries on like the race itself', () => {
-  const w = make(trackOf(TRACKS[0]!.id), 2, 1, 6); let r = 7; const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647, copy = make(trackOf(TRACKS[0]!.id), 2, 1, 6);
+  const w = make(ROADS[1]![1], 2, 1, 6); let r = 7; const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647, copy = make(ROADS[1]![1], 2, 1, 6);
   for (let n = 0; n < 40; n++) {
     const inputs = w.karts.map(() => ({ steer: Math.round(rnd() * 160 - 80), btn: GAS | (rnd() < 0.5 ? DRIFT : 0) })); for (let i = 0; i < 25; i++) w.step(inputs); copy.load(w.save()); for (let i = 0; i < 20; i++) { w.step(inputs); copy.step(inputs); }
     w.karts.forEach((k, i) => { const c = copy.karts[i]!; expect(Math.hypot(k.x - c.x, k.y - c.y, k.z - c.z)).toBeLessThan(1e-3); expect([c.drift, c.charge, c.tier, c.boost, c.ground, c.air, c.rescue, c.hop]).toEqual([k.drift, k.charge, k.tier, k.boost, k.ground, k.air, k.rescue, k.hop]); });
   }
 });
-test('six karts take little time', () => { const w = make(trackOf(TRACKS[0]!.id), 2, 1, 6), q = w.karts.map((_, i) => ({ steer: i * 9 - 20, btn: GAS })); for (let i = 0; i < 2000; i++) w.step(q); let best = 1e9; for (let n = 0; n < 200; n++) { const t = performance.now(); for (let i = 0; i < 20; i++) w.step(q); best = Math.min(best, (performance.now() - t) / 20); } console.log(`a tick with six karts: ${(best * 1000).toFixed(1)} us`); expect(best).toBeLessThan(0.3); });
+
+describe('loops', () => {
+  const t = looping(), L = t.road.loops[0]!, lim = t.road.half[130]! - 0.8;
+  /** Drives through and tells the speeds at the way in, at the top and at the way out. */
+  const through = (v: number, o: { car?: number; speed?: number; btn?: number; turn?: number; d?: number; before?: number; steer?: number; each?: (k: KartState) => void; track?: Track } = {}) => {
+    const T = o.track ?? t, l = T.road.loops[0]!, w = race(T, 1, { car: o.car ?? 2, speed: o.speed ?? 1, items: false }), k = set(w, 0, l.a - (o.before ?? 1), o.d ?? 0, o.turn ?? 0, v); let inn = 0, top = 0, out = 0, ticks = 0, low = 99; const ev: KartEvent[] = [];
+    for (let i = 0; i < 60 * 20; i++) { w.step([{ steer: o.steer ?? 0, btn: o.btn ?? GAS }]); ev.push(...w.events); o.each?.(k); if (k.loop) { inn ||= k.speed; ticks++; low = Math.min(low, k.speed); if (k.ny < -0.97) top = k.speed; out = k.speed; } else if (ticks) break; } return { w, k, inn, top, out, ticks, low, ev };
+  };
+  test.each([0, 1, 2])('class %i: every car loses speed on the way up, has it again at the bottom, and wins nothing', (speed) => {
+    const T = CLASSES[speed]!.top; for (let car = 0; car < CARS.length; car++) {
+      const a = through(T, { car, speed }); expect(a.top / T, `${car}`).toBeGreaterThan(0.72); expect(a.top / T).toBeLessThan(0.95); expect(a.out / T).toBeGreaterThan(0.97); expect(a.out / T).toBeLessThan(1.14); expect(a.ticks / HZ).toBeLessThan(4.5);
+      const roll = through(T, { car, speed, btn: 0 }); expect(roll.top / T).toBeGreaterThan(0.59); expect(roll.top).toBeLessThan(a.top); expect(roll.out).toBeLessThan(roll.inn * 1.001); const fast = through(T * 1.35, { car, speed }); expect(fast.top).toBeGreaterThan(a.top); expect(fast.out).toBeLessThan(T * 1.35);
+    }
+  });
+  test('the size does not matter for the speeds', () => { const s = [8, 12, 16].map((r) => through(25, { track: looping(r), btn: 0 })); for (const q of s) expect(q.top).toBeCloseTo(s[0]!.top, -0.5); expect(s[2]!.ticks).toBeGreaterThan(s[0]!.ticks * 1.5); });
+  test('without steering a car comes through cleanly: the same lane, no rim, straight on behind it', () => {
+    for (const v of [26, 40]) for (const d of [-3, -1, 0, 0.5, 3]) for (const before of [1, 50]) {
+      let off = 0; const q = through(v, { d, before, each: (k) => { off = Math.max(off, Math.abs(k.d - d)); } }); expect(off, `${v} ${d}`).toBeLessThan(0.02); expect(q.ev.filter((e) => e.k !== 'loop')).toEqual([]); expect(Math.abs(q.k.yaw - L.yaw)).toBeLessThan(0.001); run(q.w, 60, () => ({ steer: 0, btn: GAS })); expect(Math.abs(q.w.spots[0]!.d - d)).toBeLessThan(0.05);
+    }
+    // Not quite straight into it: it straightens the car out by itself.
+    for (const turn of [-12, 12]) { const q = through(28, { turn }); expect(of(q.ev, 'scrape').length + of(q.ev, 'fall').length).toBe(0); expect(Math.abs(q.k.d)).toBeLessThan(2); expect(Math.abs(q.k.yaw - L.yaw)).toBeLessThan(0.01); }
+  });
+  test('the wheel moves it over, softly at the rim; hold() brings it to a lane without swinging', () => {
+    for (const side of [1, -1]) { const D: number[] = [], q = through(26, { steer: side * 127, each: (k) => { if (k.loop) D.push(k.d * side); } }); expect(Math.max(...D)).toBeGreaterThan(lim - 0.25); expect(Math.max(...D)).toBeLessThan(lim + 0.001); let jolt = 0; for (let i = 2; i < D.length; i++) jolt = Math.max(jolt, Math.abs(D[i]! - 2 * D[i - 1]! + D[i - 2]!)); expect(jolt).toBeLessThan(0.02); expect(q.ticks).toBeLessThan(260); }
+    for (const v of [26, 40]) { const w = race(t, 1, { car: 2 }), k = set(w, 0, L.a - 1, 3, 0, v); let low = 9, last = 0; for (let i = 0; i < 400 && (k.loop || i < 20); i++) { w.step([{ steer: Math.round(hold(k, 0.5) * 127), btn: GAS }]); if (k.loop) { low = Math.min(low, k.d); last = k.d; } } expect(low).toBeGreaterThan(0); expect(last).toBeCloseTo(0.5, 1); }
+  });
+  test('comes out with exactly the speed and the direction it has', () => {
+    for (const steer of [-60, 0, 90]) { let was: [number, number, number, number] = [0, 0, 0, 0], jump = 9; through(28, { steer, each: (k) => { if (k.loop) was = [k.x, k.y, k.z, k.yaw]; else if (was[2]) { jump = Math.hypot(k.x - was[0], k.y - was[1], k.z - was[2]); expect(jump).toBeCloseTo(Math.hypot(k.vx, k.vz) / HZ, 1); expect(Math.abs(k.yaw - was[3])).toBeLessThan(0.05); let e = Math.atan2(k.vx, k.vz) - k.yaw; e -= Math.round(e / 6.2832) * 6.2832; expect(Math.abs(e)).toBeLessThan(0.12); expect(k.speed).toBeGreaterThan(24); } } }); expect(jump).toBeLessThan(0.7); }
+  });
+  test('frameOf: three directions, upside down at the top, no jump anywhere', () => {
+    const w = race(t, 1, { car: 2 }), k = set(w, 0, L.a - 30, 0, 0, 25), f = newFrame(), g = newFrame(); frameOf(t, k, g); let turn = 0, lowest = 1, off = 0;
+    for (let i = 0; i < 330; i++) {
+      w.step([{ steer: Math.round(Math.sin(i / 30) * 30), btn: GAS }]); frameOf(t, k, f); const dot = (a: number, b: number, c: number, x: number, y: number, z: number) => a * x + b * y + c * z;
+      expect(dot(f.fx, f.fy, f.fz, f.ux, f.uy, f.uz)).toBeCloseTo(0, 5); expect(dot(f.fx, f.fy, f.fz, f.fx, f.fy, f.fz)).toBeCloseTo(1, 5); expect(f.fy * f.uz - f.fz * f.uy).toBeCloseTo(f.rx, 5); expect(f.fz * f.ux - f.fx * f.uz).toBeCloseTo(f.ry, 5);
+      turn = Math.max(turn, 1 - dot(f.fx, f.fy, f.fz, g.fx, g.fy, g.fz), 1 - dot(f.ux, f.uy, f.uz, g.ux, g.uy, g.uz)); lowest = Math.min(lowest, f.uy); if (k.loop) { const v = Math.hypot(k.vx, k.vy, k.vz); off = Math.max(off, 1 - dot(f.fx, f.fy, f.fz, k.vx, k.vy, k.vz) / v); } Object.assign(g, f);
+    }
+    expect(Math.acos(1 - turn)).toBeLessThan(0.08); expect(lowest).toBeLessThan(-0.99); expect(Math.acos(1 - off)).toBeLessThan(0.15);
+    // Two ticks mixed, as the picture does it between them, with the seam of the loop in between.
+    const at = set(w, 0, L.a - 0.3, 0, 0, 25), a = { ...at }; w.step([{ steer: 0, btn: GAS }]); w.step([{ steer: 0, btn: GAS }]); expect(at.loop).toBe(1); const mid = { ...at, x: (a.x + at.x) / 2, nx: (a.nx + at.nx) / 2, ny: (a.ny + at.ny) / 2, nz: (a.nz + at.nz) / 2 }; frameOf(t, a, g); frameOf(t, mid, f); expect(f.fz).toBeGreaterThan(0.99); expect(f.uy).toBeGreaterThan(0.99); expect(Math.abs(f.fx - g.fx)).toBeLessThan(0.01);
+  });
+  test('standing still right before it, or hit there or inside: everybody gets through', () => {
+    for (const what of ['', 'rocket', 'squash', 'storm', 'fire'] as const) for (const at of [-4, -0.5, 1, 20, 40, 60]) {
+      const w = race(t, 1, { car: 2, speed: 0, items: false }), k = set(w, 0, L.a - 6, 1, 0, at < 0 ? 4 : 21); let i = 0; while (w.spots[0]!.s < L.a + at && i++ < 300) w.step([{ steer: 0, btn: GAS }]); if (at < 0) { k.vx = k.vy = k.vz = k.speed = 0; } if (what) { k.safe = 0; expect(hit(w, k, what, 0)).toBe(true); } const ev = run(w, 60 * 9, () => ({ steer: 20, btn: GAS })); expect(k.rescue, `${what} ${at}`).toBe(0); expect(of(ev, 'fall').length).toBe(0); expect(w.spots[0]!.s > L.b || k.lap > 0, `${what} ${at}`).toBe(true); expect(Math.cos(k.yaw - w.spots[0]!.yaw)).toBeGreaterThan(0.8);
+    }
+  });
+  test('nobody drives round it the wrong way, however fast', () => { for (const v of [10, 25, 40]) for (const before of [1, 12, 30]) { const w = race(t, 1, { car: 2 }), k = set(w, 0, L.b + before, 1, 180, v); let low = 999, rescue = 0; for (let i = 0; i < 300; i++) { w.step([{ steer: 0, btn: GAS }]); low = Math.min(low, w.spots[0]!.s); rescue += k.rescue; } expect(rescue).toBe(0); expect(low, `${v} ${before}`).toBeGreaterThan(L.b - 20); expect(w.spots[0]!.s).toBeGreaterThan(L.b); expect(Math.cos(k.yaw - w.spots[0]!.yaw)).toBeGreaterThan(0.5); } });
+  test('who stands behind it or in it with the nose the wrong way and full gas is turned round and drives on', () => {
+    for (const r of [8, 12]) { const q = looping(r), l = q.road.loops[0]!; for (const at of [0.3, 2, 6, 20]) for (const turn of [180, 179, -170, 140, -120]) for (const v of [0, 12, 25]) for (const steer of [0, 127, -127]) { const w = race(q, 1, { car: 2 }), k = set(w, 0, l.b + at, 1, turn, v); let loops = 0; for (let i = 0; i < 60 * 7; i++) { w.step([{ steer: i < 60 ? steer : Math.round(hold(k, 0) * (k.loop ? 127 : 0)), btn: GAS }]); loops += of(w.events, 'loop').length; } expect(loops, `${r} ${at} ${turn} ${v} ${steer}`).toBeLessThan(4); if (at < 7) expect(Math.cos(k.yaw - w.spots[0]!.yaw), `${r} ${at} ${turn} ${v} ${steer}`).toBeGreaterThan(0); expect(k.rescue).toBe(0); } }
+    // Inside it, for instance after somebody was pushed in backwards: it comes out forwards.
+    for (const s of [2, 30, 60]) { const w = race(t, 1, { car: 2 }), k = set(w, 0, L.a - 1, 0, 0, 25); while (!k.loop || k.s < L.a + s) w.step([{ steer: 0, btn: GAS }]); k.yaw += 3; k.speed = -k.speed; let out = 0; for (let i = 0; i < 400 && k.loop; i++) { w.step([{ steer: 0, btn: GAS }]); out = Math.max(out, Math.abs(k.d)); } expect(k.loop).toBe(0); expect(Math.cos(k.yaw - L.yaw), `${s}`).toBeGreaterThan(s > 50 ? -1 : 0.95); expect(out).toBeLessThan(lim + 0.001); run(w, 90, () => ({ steer: 0, btn: GAS })); expect(Math.cos(k.yaw - w.spots[0]!.yaw)).toBeGreaterThan(0); }
+  });
+  test('a jump right into it lands on its track', () => { for (const up of [0.4, 1.5, 4, 8]) for (const v of [20, 40]) { const w = race(t, 1, { car: 2 }), k = set(w, 0, L.a - 4, 0.5, 0, v); k.y += up; k.ground = 0; k.vy = 1; let i = 0; while (!k.loop && i++ < 90) w.step([{ steer: 0, btn: GAS }]); expect(k.loop, `${up} ${v}`).toBe(1); for (i = 0; i < 400 && k.loop; i++) w.step([{ steer: 0, btn: GAS }]); expect(k.loop + k.rescue).toBe(0); expect(Math.abs(k.d - 0.5)).toBeLessThan(0.4); } });
+  test('a drift ends at the way in and pays, a boost goes on, a pad inside works', () => {
+    const w = race(t, 1, { car: 2 }), k = set(w, 0, L.a - 1, 0, 0, 25); Object.assign(k, { drift: 1, charge: 80, tier: 1 }); run(w, 4, () => ({ steer: 20, btn: GAS | DRIFT })); expect([k.loop, k.drift, k.tier]).toEqual([1, 0, 0]); expect(k.boost).toBeGreaterThan(30); expect(through(30, { each: (q) => { if (q.boost < 20) { q.boost = 20; q.push = 1; } } }).low).toBeGreaterThan(25);
+    const p = looping(12, {}, { pads: [{ u: 3.5, d: 0, w: 8 }] }); const a = through(25, { track: p }), b = through(25); expect(of(a.ev, 'boost').length).toBe(1); expect(a.ticks).toBeLessThan(b.ticks - 10);
+  });
+  test('over a loop the road below is not mistaken for it, and nobody lands on a loop from outside', () => { const p = t.road.point(L.a + 38, 0); expect(p.y).toBeGreaterThan(20); expect(below(t, p.x, p.y + 1, p.z)?.y ?? 0).toBeLessThan(0.5); });
+});
+
+describe('steep roads', () => {
+  test('down a screw and round a bowl: full gas, no rim, nobody thrown out', () => { for (const t of [spiral(), spiral(45), bowl(), bowl(25)]) for (const speed of [0, 1, 2]) { const w = race(t, 3, { speed, items: false }); w.karts.forEach((_, n) => set(w, n, 4 + n * 4, n * 2 - 2, 0, 20)); let sunk = 0; const ev = run(w, 60 * 60, (n) => pilot(w, n, 0, n * 2 - 2), () => w.karts.forEach((k, n) => { if (k.ground) sunk = Math.min(sunk, k.y - w.spots[n]!.y); })); expect(of(ev, 'fall').length).toBe(0); expect(of(ev, 'wall').length).toBeLessThan(6); expect(sunk).toBeGreaterThan(-0.05); w.karts.forEach((k) => expect(w.distance(k)).toBeGreaterThan(CLASSES[speed]!.top * 60 * 0.9)); } });
+  test('a banked bend is taken tighter, and one can lean on its outer rim at little cost', () => {
+    const bend = (bank: number) => { const P = (b: number) => Array.from({ length: 12 }, (_, i): [number, number, number, number, number] => [26 * Math.cos((i * Math.PI) / 6), 0, 26 * Math.sin((i * Math.PI) / 6), 11, b]), flat = ring({ pts: P(0) }); return ring({ pts: P(bank * Math.sign(flat.road.bend[5]!)) }); };
+    const tight = (bank: number) => { const t = bend(bank), w = race(t, 1, { car: 2 }), k = set(w, 0, 5, 0, 0, 25), yaw = k.yaw; run(w, 12, () => ({ steer: Math.sign(t.road.bend[5]!) * 127, btn: GAS })); return Math.abs(k.yaw - yaw); }; expect(tight(40)).toBeGreaterThan(tight(0) * 1.3);
+    for (const bank of [0, 35]) { const t = bend(bank), w = race(t, 1, { car: 2 }), k = set(w, 0, 5, 0, 0, 25); const ev = run(w, 300, () => ({ steer: 0, btn: GAS })); expect(k.speed, `${bank}`).toBeGreaterThan(23.5); expect(of(ev, 'scrape').length).toBeGreaterThan(20); expect(of(ev, 'fall').length).toBe(0); }
+  });
+  test('who stands on a steep bank slides down it', () => { const t = bowl(), s = t.road.sOf(4), w = race(t, 1, { car: 2 }); const k = set(w, 0, s, 0, 0, 0), y = k.y; run(w, 60, () => ({ steer: 0, btn: 0 })); expect(k.y).toBeLessThan(y - 0.5); expect(k.ground).toBe(1); });
+});
+
+describe('ways', () => {
+  const t = ways();
+  test.each([1, 2])('class %i: every branch is taken and left cleanly, in every lane', (speed) => {
+    for (let b = 1; b < t.paths.length; b++) for (const d of [0, 2, -2]) {
+      const w = race(t, 1, { car: 3, speed, items: false }), k = set(w, 0, t.road.wrap(Math.floor(t.paths[b]!.from - 60)), 0, 0, 24); k.lap = 0; let was = w.distance(k), on = 0, step = 0, back = 0, sunk = 0; const ev: KartEvent[] = []; let left = false;
+      for (let i = 0; i < 60 * 40 && !(left && k.path === 0 && w.spots[0]!.s > 30); i++) { w.step([pilot(w, 0, b, d)]); ev.push(...w.events); const q = w.distance(k), e = q - was; step = Math.max(step, e); back = Math.min(back, e); was = q; if (k.path === b) { on++; left = true; } if (w.spots[0]!.on < 2) sunk = Math.min(sunk, k.y - w.spots[0]!.y); }
+      expect(sunk).toBeGreaterThan(-0.3);
+      expect(on, `${b} ${d}`).toBeGreaterThan(90); expect(of(ev, 'fall').length, `${b} ${d}`).toBe(0); expect(step).toBeLessThan(6); expect(back).toBeGreaterThan(-1.5); expect(k.lap).toBeLessThan(2);
+    }
+  });
+  test('a car on the main road is never drawn into a branch beside, above or below it', () => { let drawn = 0; const w = race(t, 3, { items: false }), ev = run(w, 60 * 100, (n) => pilot(w, n, 0, n * 3.6 - 3.6), () => w.karts.forEach((k) => { drawn += k.path; })); expect(drawn).toBe(0); expect(of(ev, 'fall').length).toBe(0); w.karts.forEach((k) => expect(k.lap).toBeGreaterThan(1)); });
+  test('places on the long way round change little by little', () => {
+    const w = race(t, 2, { car: 3, items: false }); set(w, 0, 20, 0, 0, 25); set(w, 1, 16, 1, 0, 25); const gap: number[] = []; for (let i = 0; i < 60 * 32; i++) { w.step([pilot(w, 0, 5), pilot(w, 1, 0)]); gap.push(w.distance(w.karts[0]!) - w.distance(w.karts[1]!)); } expect(gap[0]).toBeGreaterThan(0); expect(gap[gap.length - 1]).toBeLessThan(-150); let jump = 0; for (let i = 1; i < gap.length; i++) jump = Math.max(jump, Math.abs(gap[i]! - gap[i - 1]!)); expect(jump).toBeLessThan(3);
+  });
+});
+
+test.each(ROADS)('%s: six cars, three minutes of mistakes, knocks and hits: nobody is lost, stuck, turned round in a loop, or a lap ahead', (name, t) => {
+  for (const speed of [1, 2]) {
+    const r = dice(speed * 31), w = race(t, 6, { speed, items: false, tick: GO_TICK }), L = t.length, st = w.karts.map(() => ({ n: 0, mode: 0, take: 0, d: 0, steer: 0, btn: 1 })), was = w.karts.map((k) => k.m), sum = w.karts.map((k) => w.distance(k)), still = w.karts.map(() => 0), inside = w.karts.map(() => 0); let falls = 0, hits = 0, lost = 0, jump = 0, lap = 0, stop = 0, long = 0, round = 0;
+    for (let i = 0; i < 180 * 60; i++) {
+      const q = w.karts.map((k, n) => {
+        const s = st[n]!; if (--s.n <= 0) Object.assign(s, { n: 20 + r() * 90, mode: r() < 0.7 ? 0 : 1, take: Math.floor(r() * t.paths.length), d: r() * 7 - 3.5, steer: r() * 254 - 127, btn: GAS | (r() < 0.3 ? DRIFT : 0) });
+        if (r() < 0.0015 && hit(w, k, (['rocket', 'fire', 'squash', 'storm', 'zap'] as const)[Math.floor(r() * 5)]!, 0)) hits++; if (r() < 0.002) { k.boost = 80; k.push = 1; } const p = pilot(w, n, s.take, s.d); return { steer: Math.round(s.mode ? Math.max(-127, Math.min(127, p.steer * 0.7 + s.steer * 0.6)) : p.steer), btn: s.btn };
+      });
+      const before = w.karts.map((k) => k.rescue), loop = w.karts.map((k) => (k.loop ? Math.cos(k.yaw - w.spots[w.karts.indexOf(k)]!.yaw) : 9)); w.step(q); falls += of(w.events, 'fall').length;
+      w.karts.forEach((k, n) => {
+        if (!Number.isFinite(k.x + k.y + k.z + k.vx + k.vy + k.vz + k.yaw + k.speed + k.d + k.s)) lost++; let e = k.m - was[n]!; e -= Math.round(e / L) * L; was[n] = k.m; sum[n]! += e; if (k.rescue || before[n]) return; jump = Math.max(jump, Math.abs(e)); lap = Math.max(lap, Math.abs(sum[n]! - w.distance(k)));
+        still[n] = Math.abs(k.speed) < 1.5 ? still[n]! + 1 : 0; stop = Math.max(stop, still[n]!); inside[n] = k.loop ? inside[n]! + 1 : 0; long = Math.max(long, inside[n]!); if (k.loop && loop[n]! < 9 && loop[n]! > 0 && Math.cos(k.yaw - w.spots[n]!.yaw) < 0) round++;
+      });
+    }
+    expect([lost, round], name).toEqual([0, 0]); expect(jump, name).toBeLessThan(9); expect(lap, name).toBeLessThan(1); expect(stop, name).toBeLessThan(200); expect(long, name).toBeLessThan(60 * 7); expect(hits).toBeGreaterThan(20); expect(falls, name).toBeLessThan(name === 'ways' ? 9 : 2); w.karts.forEach((k) => expect(w.distance(k), name).toBeGreaterThan(CLASSES[speed]!.top * 180 * 0.62));
+  }
+});
+
+test.each(ROADS)('%s: a tick with six cars takes less than 60 microseconds', (name, t) => { const w = race(t, 6, { items: false }), q = w.karts.map(() => ({ steer: 0, btn: GAS })), go = (n: number) => { for (let i = 0; i < n; i++) { if (i % 4 === 0) w.karts.forEach((_, k) => { q[k]!.steer = pilot(w, k, k, (k % 3) * 2 - 2).steer; }); w.step(q); } }; go(4000); const all: number[] = []; for (let n = 0; n < 200; n++) { const a = performance.now(); go(40); all.push((performance.now() - a) / 40); } all.sort((a, b) => a - b); console.log(`${name}: ${(all[100]! * 1000).toFixed(1)} us, best ${(all[0]! * 1000).toFixed(1)}`); expect(all[40]! * 1000).toBeLessThan(60); });

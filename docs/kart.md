@@ -1,62 +1,66 @@
-# Patchwork Prix: how it is built
+# Die-Cast Dash: how it is built
 
-The second game on this site: a 3D kart racer for up to six people online, in the browser, on PC and phones. Toy karts race through a **miniature world inside a house**. It is an **original game**: no names, characters, items, sounds, tunes or track layouts from existing kart games.
-`/` is the shelf where a game is chosen; `/stampede` (Scrapyard Stampede) and `/kart` are the games.
+The second game on the shelf (`/kart`): small **die-cast toy cars** race on **bright orange plastic track** through a child's bedroom, a garage and an arcade hall. Up to six people online, in the browser, on PC and phones. Loops, jumps, spirals, things that bite, and **ways nobody tells you about: some are short cuts, some are long ways round**.
+It is an **original game**: our own cars, tracks, names, signs and sounds. No real brand, logo, car make or character appears anywhere, in pictures, models, texts or code.
 
-## The look (the owner's art sheets stay out of the repo)
-- **The art style of everything:** a handmade diorama, photographed: corrugated cardboard, felt, wool, tweed, real wood, brass, leather, buttons, stitches, cotton-wool smoke, glowing amber glass. Warm key light, soft shadows, shallow depth of field.
-- Six racers after the owner's drawings: badger, fox, hedgehog, owl, frog, squirrel.
-- Seven worlds: cardboard meadow, playroom, piano parlor, kitchen, clockmaker's bench, tinkerer's lab, attic. All tracks are big.
+## The look (the owner's three pictures; they stay out of the repo)
+Realistic toys, photographed from close by, a little bigger than life: glossy, clean, saturated, with real shadows and reflections.
+- **Cars:** metal body with deep metallic lacquer, chrome engine with blower standing out of the bonnet, side pipes, big rear wheels and smaller front wheels with thin coloured rims, dark glass, flames and stripes printed on. Wheels stand a little outside the body. Blue-orange flames from the exhausts when boosting, sparks and smoke when drifting, glow under the car.
+- **Track:** orange plastic `#f26a1b`, shiny along the driving direction with fine scratches, rounded rims on both sides about 1 unit high with white light dashes in them, a seam every 24 units, blue round discs pressed into the floor, **blue connectors and blue lattice supports** `#1f5fd0`, dark signs with yellow arrows outside the bends, arrow pads that glow in yellow, blue and pink, black-yellow striped edges at jumps.
+- **Bubbles:** glass balls with a glowing picture inside: bolt yellow, bolt blue, rocket, fireball, shield, slime.
+- **Bedroom** (day): blue wall, window with sun and dust in the light, wooden bed with star blanket, desk with lamp, shelves, posters (our own), wooden floor, stacks of books that carry the track, sneakers, toy bricks, guitar.
+- **Garage** (day): concrete floor with stains, red tool chest with open drawers and a big spanner, workbench, pegboard, drill press, stacks of tyres, cardboard boxes, paint tins, open gate with the garden outside, plants, hose. A track spiral as high as the room, **a shark's mouth one drives through**, two car wheels that shoot cars forward.
+- **Arcade** (night): dark violet hall with neon signs, rows of arcade machines with glowing screens, claw machines with plush toys, air hockey table, bowling lanes with pins, bar stools, carpet with bright shapes. **A T-rex that snaps at the track**, giant pins on the floor.
 
 ## Space
-- Game axes: x, **y up**, z. 1 unit is about half a kart: a kart is 2.1 long, 1.45 wide, 1.5 high with driver (`BODY` in types.ts). Roads are 10 to 14 wide. A lap is 900 to 1300 units (about 40 to 55 s).
+- Axes: x, **y up**, z. A car is 2.1 long, 1.45 wide, about 1 high (`BODY` in types.ts). Tracks are 9 to 14 wide, 8 to 9 in loops. A lap is 900 to 1400 units (40 to 60 s).
+- **The rooms: 1 metre = 40 units.** The floor lies at y = -3, the lowest track at y = 0. Sizes and furniture of each room: `docs/kart-tracks.md`.
 - yaw 0 looks along +z, forward = (sin yaw, 0, cos yaw), **a growing yaw turns left**. Right of a driver = (-cos yaw, 0, sin yaw).
-- Models: forward = **+z**, up = +y, standing on y = 0, middle at x = z = 0. In Blender and Sculta (z up) that is: **forward = -y, up = +z, the driver's left = +x**. The GLB export (`export_yup`) turns this into game axes.
+- Models: forward = **+z**, up = +y, standing on y = 0, middle at x = z = 0. In Blender (z up): forward = -y, up = +z, the driver's left = +x; the GLB export (`export_yup`) turns this into game axes.
 - Places along a track: `u` = number of the control point with fractions; `d` = units to the right of the middle line.
 
-## Materials
-Models carry **shape, flat colour and a kind; no textures, no UVs**. The game's shader draws fibre, weave, knit, grain, corrugation, scratches and stitches from the kind. Name every material `<kind>_<anything>`, base colour = the colour. Kinds:
-`card felt knit fur wood paint(ed wood, a little chipped) gloss(lacquer, plastic, eyes) metal(polished: brass, copper, steel by colour) aged(dull, patina) leather cloth(tweed, denim, tartan) paper rubber amber(glowing resin) glass glow cotton(wool, smoke) stone(ceramic, porcelain, tile) quill cork rope floor(boards, very large scale)`.
-Good colours (sRGB hex): cardboard c49a6c / its cut edge a87c4f, felt greens 5d7f3a 3f6233 7d9a48, oak b98a54, walnut 6b4226, brass c89b3c, copper b86b3a, steel 9aa0a4, red kerb b8352c, cream ede0c8, teal 2fa39a, mustard d9a326, amber ffae2e, night-blue 2d3050.
-Real shapes for real detail: bevels, seams, rivets, stitches that show, slightly crooked and handmade, soft round edges with smooth normals. Smooth shading with sharp edges split (35 to 40 degrees).
+## Loops
+`PathDef.loops` (track.ts). Inside a loop a car is **held by the track**: it cannot fall off and cannot turn round, steering moves it sideways between the rims, gravity makes it slower on the way up and faster on the way down, but never so slow that it stops (an arrow pad or two turning wheels stand before every loop). Its place there is distance along the path and d; x, y, z and the normal follow from them, upside down included. `frameOf` in drive.ts gives forward, up and right of a car anywhere, for the picture and the camera.
 
-## Models: files and budgets
-- Sources in `art/kart/<set>/` (Blender Python or `.sculta`), raw exports in `art/out/kart/<set>/<id>.glb`, then `node tools/turn.mjs node tools/build-kart-models.mjs <set>` writes `client/public/kart/<set>.glb` and prints sizes. In the game a model is called `<set>.<id>`. The packer bakes soft corner shadows into the colours, so give big flat faces a few extra cuts where something touches them.
-- Moving pieces: own node `m_<name>` with its pivot as the node's origin. The sets `racers`, `karts`, `things` are packed with `--rig` (the whole node tree is kept).
-- `--err=0.05` (default) says how far the packer's own simple versions may differ from the full model, as a part of the size of each piece; it drops small loose pieces first (eyes, lamps), so look before you raise it. Every racer and kart has a hand-made `<id>~.glb` instead (`build.py -- <set>/<id> --simple`; build both after a change), which `--rig` matches by node name: a node missing there is not drawn in the simple version.
-- Triangles: racer 9 000, kart 8 000, item 1 500, small prop 300 to 1 200, big hero piece 6 000 (at most a few per track). A whole dressed track: 250 000 at most, everything counted. Download per track set under 1.2 MB, racers + karts + things + common under 3 MB together.
-- Build a model with `blender -b --python art/kart/<set>/<file>.py -- <args>` (Blender 5.2; every script says at its top which arguments it takes). `art/characters/lib.py` has tested helpers for soft shapes from fields, hard parts, export and preview pictures.
+## Ways (`BranchDef`)
+Every track has **at least two short cuts and one long way round**, and at least one of the short cuts is `hidden`: behind a flap, under the bed, through an open drawer, a jump that only works with a boost. `kind` is a promise that a test checks: `short` saves a good driver 1.5 to 5 s, `long` costs 2 to 6 s (but something nice lies there: bubbles, discs), `even` is within 1 s. No sign tells which is which; who knows the track, wins.
 
-## Where is what
+## Power-ups
+A bubble shows what is in it: `bubbleAt(w, i)`, a plain function of place and time (it changes every 10 s, each at another moment). How strong the thing is depends on the place in the race: the leader gets the weak one of the group, the last the strong one (`ITEMS`, types.ts).
+turbo: one burst, three bursts, Overdrive. zap: lightning to the nearest car ahead within 60 units of the way, or a storm on everybody else. rocket: one, three, a hunter. fire: a fireball that rolls down the track and blows up at the first thing it meets, or a comet for the leader. shield: takes one hit. slime: one or three puddles.
+
+## Files
 | files | what |
 |---|---|
-| `shared/kart/{types,track,world}.ts` | the race: state, roads, one tick |
-| `shared/kart/{drive,bot}.ts` | driving and drifting, bots and steering help |
-| `shared/kart/{collide,items}.ts` | walls, contact between karts, power-ups |
-| `shared/kart/tracks/**`, `docs/kart-levels.md` | the seven tracks and how they are planned |
+| `shared/kart/types.ts`, `client/src/kart/view/api.ts`, this file | what everybody agrees on |
+| `shared/kart/{track,drive,collide,world}.ts` | the road, driving, loops, contact, one tick |
+| `shared/kart/{items,bot}.ts` | power-ups, bots and steering help |
+| `shared/kart/tracks/**`, `docs/kart-tracks.md`, `tools/kart-plan.ts` | the six tracks and the plan of the rooms |
 | `shared/kart/{protocol,room}.ts`, `server/**`, `client/src/kart/net/**` | rooms and online races |
-| `client/src/kart/view/**` | picture: materials, roads, scenery, karts, effects, camera |
-| `client/src/kart/themes/**`, `art/kart/**` | the dress of each world, models |
+| `client/src/kart/view/**`, `client/kartlab.html` | picture: materials, track, light, cars, effects, camera |
+| `client/src/kart/worlds/**`, `art/kart/{bedroom,garage,arcade,track}/**` | the three rooms |
+| `art/kart/cars/**` | the eight cars |
 | `client/src/kart/{ui,input}/**`, `client/src/hub/**` | screens, tilt and touch, the shelf |
 | `client/src/kart/audio.ts` and the files beside it | sound and tunes, made in code |
 
-Tests: `node node_modules/vitest/vitest.mjs run tests/kart-drive.test.ts` for one part, `npm test` for all. `node tools/turn.mjs <command>` runs heavy programs one after the other when several are wanted at the same time.
+## Models
+- Sources in `art/kart/<set>/` (Blender Python), raw exports in `art/out/kart/<set>/<id>.glb`, then `node tools/turn.mjs node tools/build-kart-models.mjs <set>` writes `client/public/kart/<set>.glb`. In the game a model is called `<set>.<id>`.
+- Shape, flat colour and a **kind**; no textures, no UVs: the shader draws brushed plastic, flakes, wood grain and so on from the kind. Name every material `<kind>_<anything>`. Kinds (`view/kinds.ts`): `track` (orange plastic, also in blue), `plastic` (smooth toy plastic), `lacquer` (metallic car paint: **takes the player's colour**), `gloss` (printed or painted, does not change), `chrome`, `metal` (steel, tools), `dark` (black plastic, tyres' sides), `rubber`, `glass`, `glow` (lights, neon: as bright as its colour), `screen` (arcade screen, moves), `wood`, `floor` (boards), `carpet` (arcade pattern), `concrete`, `wall`, `card` (cardboard), `paper` (book pages, posters), `cloth`, `plush`, `leaf`, `stone` (ceramic, pins).
+- Moving pieces: own node `m_<name>` with its pivot as the node's origin. The sets `cars` and `track` are packed with `--rig` (the whole node tree is kept).
+- A simple version of every model is made by the packer; where it is not good enough put a hand-made `<id>~.glb` beside it.
+- Triangles: car 6 000 to 9 000 (simple one under 1 900), small thing 300 to 1 200, big piece 6 000. A whole room: 200 000 at most. Downloads (packed with gzip, as the server sends them): cars under 1.2 MB, track under 0.5 MB, each room under 1.5 MB.
 
 ## How the race works
-- `World.step()` runs 60 times a second, the same code on the server and in each browser. Order in a tick: `drive` and `walls` per kart, `pickups` and `useItem`, then `karts`, `hazards`, `things`, then laps and places. Everything the next tick depends on must be in `KartState` / `Thing` (they are sent). Random numbers only from `w.random()`. No `Date`, no `Math.random` in the simulation.
-- The browser runs a few ticks ahead of the server, repeats the last known input of the others, and replays from each snapshot. So a step must be **cheap** (six karts under 60 microseconds on a PC: a snapshot can mean 20 steps on a phone) and must not create garbage in quantity.
+- `World.step()` runs 60 times a second, the same code on the server and in each browser. Order in a tick: `drive` and `walls` per car, `pickups` and `useItem`, then `karts`, `hazards`, `things`, then laps and places. Everything the next tick depends on must be in `KartState` / `Thing` (they are sent). Random numbers only from `w.random()`. No `Date`, no `Math.random` in the simulation.
+- The browser runs a few ticks ahead of the server, repeats the last known input of the others, and replays from each snapshot. So a step must be **cheap** (six cars under 60 microseconds on a PC) and must not create garbage.
 - Events (`w.emit`) are for sound and pictures only.
-
-## Scenery (theme) files
-`client/src/kart/themes/<track>.ts` exports `theme: Theme` (see `client/src/kart/view/api.ts`). The road itself, kerbs, barriers, pillars, start arch, item boxes, pads and buttons on the road are drawn by `view/road.ts` and `view/build.ts` from `RoadStyle` (tiles, carpets and leather on a stretch of road belong in its `paint`; never lay a flat covering on top, the road pokes through where it twists); the theme gives their style and places everything else with the `Builder`. The page to look at a track: `http://localhost:5180/kartlab.html?track=<id>&u=<place>&cam=chase|top|side|far`.
 
 ## Phones
 Goal: a middle-class phone of about 2021 holds 60 pictures a second in a race for ten minutes without getting hot; a 120/144 Hz phone may show more.
-- The packer makes a simpler version of every model by itself. Where that is not simple enough (hard edges, blocks), put a hand-made one beside it: `<id>~.glb`, from the same Python without bevels and with fewer sides.
-- **Seen at once on a phone: under 90 000 triangles and under 70 draw calls**, karts included. Scenery is merged into pieces of road length and only what is near and in view is drawn, so spread detail along the lap, and put nothing expensive where three parts of the track are visible together. Every model with more than 800 triangles gets a simpler version made by the packer; shapes must survive losing 60% of their triangles (no detail that only exists as thin slivers).
-- At most 6 moving scenery pieces near any place of the track. At most 2 lamps that matter at any place. Nothing see-through in large areas (glass domes, dust sheets, webs: small or thin).
-- Downloads: 5 MB for the first race all together (gzip), a further track under 1.2 MB.
-- Simulation: under 2 ms of phone CPU per drawn picture including replays (a phone core is about 4 times slower than a PC). No garbage per tick.
-- Screens: the HUD changes only transform and opacity, no blur filters, no box-shadow animation, no big see-through layers over the 3D picture, canvas map at most 30 times a second and at most 200 x 200 real pixels. Menus on phones: no endless CSS animations.
-- Sound: under 40 nodes alive, engines of at most 3 karts on phones, no ScriptProcessor.
-- The loop draws menus at 30 pictures a second on phones (client/src/pace.ts), the race at the screen's rate; everything must look right at any rate.
+- **Seen at once on a phone: under 90 000 triangles and under 70 draw calls**, cars included. In a room one sees far: far things must be simple, and large pieces of furniture hide what is behind them.
+- Nothing see-through in large areas. At most 2 lamps that matter at any place. Reflections come from one small picture of the room, never from drawing it twice.
+- Downloads: 4 MB for the first race all together (gzip).
+- Screens: only transform and opacity move, no blur, no endless CSS animations in menus.
+- **Turning the phone steers** (`input/tilt.ts`) and is the normal way on phones. Chrome has the same permission question as iPhones since 2026 but gives the numbers without it: always listen, ask with any tap.
+
+Tests: `node tools/turn.mjs node node_modules/vitest/vitest.mjs run tests/kart-drive.test.ts` for one part, `npm test` for all.

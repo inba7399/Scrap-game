@@ -1,15 +1,15 @@
-/** What browser and server say to each other in Patchwork Prix. Rare messages are JSON, frequent ones binary. Owner: online. */
+/** What browser and server say to each other in Die-Cast Dash. Rare messages are JSON, frequent ones binary. Owner: online. */
 import { HZ, KEY, type KartEvent } from './types.ts';
 import type { RaceSetup } from './world.ts';
 
 /** Raise it whenever messages, KartState or the driving change: old pages are then told to reload. */
-export const KART_PROTOCOL = 1;
+export const KART_PROTOCOL = 2;
 export const MS = 1000 / HZ;
 
 export type KartPhase = 'lobby' | 'vote' | 'load' | 'race' | 'score' | 'results';
 export interface RoomSettings { /** Races in a cup: 1, 3, 5. */ races: number; /** Index in CLASSES. */ speed: number; items: boolean; /** Bots fill the free places. */ fill: boolean; /** 0 easy, 1 normal, 2 hard. */ bots: number; track: string | 'vote' }
-/** ready: in the lobby "I am ready", while loading "my track is loaded". wins: cups won in this room. No two people have the same racer. */
-export interface KartSeat { id: number; name: string; racer: number; kart: number; bot: boolean; online: boolean; ready: boolean; /** Came in the middle of a race and watches until the next. */ waiting: boolean; points: number; wins: number }
+/** ready: in the lobby "I am ready", while loading "my track is loaded". wins: cups won in this room. No two people have the same paint. */
+export interface KartSeat { id: number; name: string; paint: number; car: number; bot: boolean; online: boolean; ready: boolean; /** Came in the middle of a race and watches until the next. */ waiting: boolean; points: number; wins: number }
 export interface Finish { id: number; place: number; /** Ticks, 0 if not finished. */ time: number; best: number; points: number }
 export interface KartRoom {
   game: 'kart'; code: string; phase: KartPhase; /** 1.. */ race: number; host: number; settings: RoomSettings; seats: KartSeat[];
@@ -20,12 +20,12 @@ export interface KartRoom {
 }
 /** How the World of the running race is made, the same on every machine. */
 export function setupOf(s: KartRoom): RaceSetup {
-  return { entries: s.grid.map((id) => { const q = s.seats.find((k) => k.id === id); return { id, racer: q?.racer ?? 0, kart: q?.kart ?? 0 }; }), speed: s.settings.speed, items: s.settings.items, laps: s.laps, seed: s.seed };
+  return { entries: s.grid.map((id) => { const q = s.seats.find((k) => k.id === id); return { id, paint: q?.paint ?? 0, car: q?.car ?? 0 }; }), speed: s.settings.speed, items: s.settings.items, laps: s.laps, seed: s.seed };
 }
 
 export type KartClientMsg =
-  | { t: 'create' | 'join'; v: number; code?: string; token: string; name: string; racer: number; kart: number }
-  | { t: 'seat'; name?: string; racer?: number; kart?: number }
+  | { t: 'create' | 'join'; v: number; code?: string; token: string; name: string; paint: number; car: number }
+  | { t: 'seat'; name?: string; paint?: number; car?: number }
   | { t: 'ready'; on: boolean }
   | { t: 'set'; s: Partial<RoomSettings> }
   | { t: 'bot'; add: boolean } | { t: 'kick'; id: number }
@@ -63,7 +63,7 @@ export function readInput(b: Uint8Array, f: (tick: number, steer: number, btn: n
 }
 
 /* ---------- events: a few bytes each ---------- */
-const WHAT = ['rocket', 'seeker', 'comet', 'jam', 'bomb', 'zap', 'gold', 'hazard', 'squash'] as const, BY = ['drift', 'pad', 'key', 'trick', 'start', 'draft', 'gold'] as const;
+const WHAT = ['rocket', 'seeker', 'comet', 'slime', 'fire', 'zap', 'storm', 'gold', 'hazard', 'squash'] as const, BY = ['drift', 'pad', 'wheels', 'turbo', 'trick', 'start', 'draft', 'gold'] as const;
 type Field = 'u8' | 'i8' | 'u32' | 'f32' | 'what' | 'how';
 const SIZE: Record<Field, number> = { u8: 1, i8: 1, u32: 4, f32: 4, what: 1, how: 1 };
 const PID: [string, Field][] = [['pid', 'u8']], AT: [string, Field][] = [['x', 'f32'], ['y', 'f32'], ['z', 'f32']];
@@ -71,7 +71,7 @@ const PID: [string, Field][] = [['pid', 'u8']], AT: [string, Field][] = [['x', '
 const EVENTS: { [K in KartEvent['k']]: [string, Field][] } = {
   light: [['n', 'u8']], go: [], start: [...PID, ['q', 'i8']], hop: PID, land: PID, trick: PID, drift: PID, rescue: PID, fall: PID, shieldup: PID, shieldoff: PID, gold: PID, slip: PID,
   tier: [...PID, ['n', 'u8']], boost: [...PID, ['by', 'how']], box: [...PID, ['box', 'u8']], got: [...PID, ['item', 'u8']], use: [...PID, ['item', 'u8']], button: [...PID, ['n', 'u8']],
-  wall: [...PID, ...AT, ['f', 'f32']], bump: [...PID, ['other', 'u8'], ['f', 'f32']], hit: [...PID, ['by', 'u8'], ['what', 'what']], blast: [...AT, ['r', 'f32'], ['what', 'what']], bounce: AT, zap: PID, ink: PID,
+  wall: [...PID, ...AT, ['f', 'f32']], bump: [...PID, ['other', 'u8'], ['f', 'f32']], hit: [...PID, ['by', 'u8'], ['what', 'what']], blast: [...AT, ['r', 'f32'], ['what', 'what']], bounce: AT, zap: [...PID, ['to', 'u8']], storm: PID, loop: PID, scrape: [...PID, ['side', 'i8'], ['f', 'f32']], pins: [...PID, ['n', 'u8'], ['vx', 'f32'], ['vz', 'f32']],
   lap: [...PID, ['lap', 'u8'], ['time', 'u32']], finish: [...PID, ['place', 'u8'], ['time', 'u32']],
 };
 const KINDS = Object.keys(EVENTS) as KartEvent['k'][], LONG = KINDS.map((k) => 2 + EVENTS[k].reduce((a, q) => a + SIZE[q[1]], 0));

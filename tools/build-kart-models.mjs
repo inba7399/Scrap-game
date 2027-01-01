@@ -1,6 +1,7 @@
-// Packs art/out/kart/<set>/*.glb into client/public/kart/<set>.glb. With GAME=business the same for that game. Usage: node tools/build-kart-models.mjs <set> [--rig] [--noao] [--err=0.05]
-// Colour and material kind go into the vertices, soft shadow in corners (ambient occlusion) is baked into the colour. --rig keeps the node tree (racers, karts, things).
-// --err: how far the simpler version may differ, as a part of the size of each piece. Higher = fewer triangles; racers and karts use more than the scenery.
+// Packs art/out/kart/<set>/*.glb into client/public/kart/<set>.glb. Usage: node tools/build-kart-models.mjs <set> [--rig] [--noao] [--err=0.05]
+// Colour and material kind go into the vertices, soft shadow in corners (ambient occlusion) is baked into the colour. --rig keeps the node tree; the sets cars and track always do.
+// --err: how far the simpler version may differ, as a part of the size of each piece. Higher = fewer triangles.
+// Cars: lacquer is white in the model (grey = a darker shade), the game paints it. Wheels m_wheelFL, FR, BL, BR, a blower m_blower, all else below m_body; empties e_exhaustL, e_exhaustR.
 // A file <id>~.glb beside <id>.glb is that model's simple version, made by hand; without it the packer makes one.
 import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
@@ -10,10 +11,11 @@ import { prune, quantize } from '@gltf-transform/functions';
 import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
 
 /** Same order as KINDS in client/src/kart/view/kinds.ts. */
-export const KINDS = ['card', 'felt', 'knit', 'fur', 'wood', 'paint', 'gloss', 'metal', 'aged', 'leather', 'cloth', 'paper', 'rubber', 'amber', 'glass', 'glow', 'cotton', 'stone', 'quill', 'cork', 'rope', 'floor'];
-const set = process.argv[2], rig = process.argv.includes('--rig'), AO = !process.argv.includes('--noao'), ERR = Number(process.argv.find((a) => a.startsWith('--err='))?.slice(6) ?? 0.05);
+export const KINDS = ['track', 'plastic', 'lacquer', 'gloss', 'chrome', 'metal', 'dark', 'rubber', 'glass', 'glow', 'screen', 'wood', 'floor', 'carpet', 'concrete', 'wall', 'card', 'paper', 'cloth', 'plush', 'leaf', 'stone', 'run', 'jelly'];
+const set = process.argv[2], cars = set === 'cars', rig = cars || set === 'track' || process.argv.includes('--rig'), AO = !process.argv.includes('--noao'), ERR = Number(process.argv.find((a) => a.startsWith('--err='))?.slice(6) ?? (cars ? 0.14 : 0.05));
+/** Triangles of a car seen from far away. */ const CAR_LOW = 1350;
 if (!set || !(ERR > 0 && ERR <= 1)) { console.error('usage: node tools/build-kart-models.mjs <set> [--rig] [--noao] [--err=0.05]'); process.exit(1); }
-const game = process.env.GAME ?? 'kart', src = join('art/out', game, set), dst = join('client/public', game); mkdirSync(dst, { recursive: true });
+const src = join('art/out/kart', set), dst = 'client/public/kart'; mkdirSync(dst, { recursive: true });
 await MeshoptEncoder.ready; await MeshoptDecoder.ready; await MeshoptSimplifier.ready; MeshoptSimplifier.useExperimentalFeatures = true;
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.encoder': MeshoptEncoder, 'meshopt.decoder': MeshoptDecoder });
 const out = new Document().setLogger(new Logger(Logger.Verbosity.WARN)), buf = out.createBuffer(), scene = out.createScene(set), mat = out.createMaterial('craft'), warn = new Set(), report = [];
@@ -47,12 +49,12 @@ class Rays {
 }
 const DIRS = Array.from({ length: 28 }, (_, i) => { const z = 1 - (i + 0.5) / 28, r = Math.sqrt(1 - z * z), a = i * 2.399963; return [r * Math.cos(a), r * Math.sin(a), z]; });
 
-const LIT = new Set(['glow', 'amber', 'glass']);
+const LIT = new Set(['glow', 'screen', 'run']), LACQUER = KINDS.indexOf('lacquer'), SCREEN = KINDS.indexOf('screen');
 function collect(prims) { // prims: { prim, m (into the mesh's own space), w (into the model's space) }
   const pos = [], nor = [], col = [], idx = [], wp = [], wn = [], lit = [];
   for (const { prim, m, w } of prims) {
     const P = prim.getAttribute('POSITION'), N = prim.getAttribute('NORMAL'), C = prim.getAttribute('COLOR_0'), I = prim.getIndices(), k = prim.getMaterial(), base = pos.length / 3; if (!P || prim.getMode() !== 4) continue;
-    const kindName = (k?.getName() ?? '').split(/[_.]/)[0]; let kind = KINDS.indexOf(kindName); if (kind < 0) { warn.add(`unknown material kind "${k?.getName()}"`); kind = 5; }
+    const kindName = (k?.getName() ?? '').split(/[_.]/)[0]; let kind = KINDS.indexOf(kindName); if (kind < 0) { warn.add(`unknown material kind "${k?.getName()}"`); kind = 1; }
     const f = k?.getBaseColorFactor() ?? [1, 1, 1, 1], det = m[0] * (m[5] * m[10] - m[6] * m[9]) - m[4] * (m[1] * m[10] - m[2] * m[9]) + m[8] * (m[1] * m[6] - m[2] * m[5]), v = [0, 0, 0], c = [1, 1, 1, 1];
     for (let i = 0; i < P.getCount(); i++) {
       P.getElement(i, v); pos.push(...mulP(m, ...v)); wp.push(...mulP(w, ...v)); if (N) N.getElement(i, v); else { v[0] = 0; v[1] = 1; v[2] = 0; } nor.push(...mulN(m, ...v)); wn.push(...mulN(w, ...v));
@@ -73,7 +75,7 @@ function shade(parts) {
   }
 }
 /** Texture places in units, seen from the flattest side of each face. Every loose piece gets its own spot in the pattern, and grain runs along its length. */
-const GRAIN = new Set(['card', 'wood', 'paint', 'floor', 'quill', 'rope'].map((k) => KINDS.indexOf(k)));
+const GRAIN = new Set(['track', 'metal', 'card', 'wood', 'floor'].map((k) => KINDS.indexOf(k)));
 function unwrap(p) {
   const n = p.pos.length / 3, boss = Array.from({ length: n }, (_, i) => i), find = (i) => { while (boss[i] !== i) i = boss[i] = boss[boss[i]]; return i; }, spot = new Map();
   for (let i = 0; i < n; i++) { const k = `${Math.round(p.pos[i * 3] * 2000)},${Math.round(p.pos[i * 3 + 1] * 2000)},${Math.round(p.pos[i * 3 + 2] * 2000)},${p.col[i * 4 + 3]}`, j = spot.get(k); if (j === undefined) spot.set(k, i); else boss[find(i)] = find(j); }
@@ -84,7 +86,7 @@ function unwrap(p) {
     const t = [0, 1, 2].map((q) => p.idx[i + q]), N = [0, 1, 2].map((a) => Math.abs(t.reduce((s, v) => s + p.nor[v * 3 + a], 0))), ax = N[1] >= N[0] && N[1] >= N[2] ? 1 : N[0] > N[2] ? 0 : 2, b = box.get(find(t[0])), len = [0, 1, 2].map((a) => b[3 + a] - b[a]), kind = p.col[t[0] * 4 + 3];
     let u = ax === 0 ? 2 : 0, v = ax === 1 ? 2 : 1; if (GRAIN.has(kind) && len[v] > len[u] * 1.05) [u, v] = [v, u];
     const ou = (b[6] * 0.618034 * 7) % 5, ov = (b[6] * 0.754877 * 11) % 5;
-    for (const q of t) { const k = q * 3 + ax; let j = seen.get(k); if (j === undefined) { j = o.pos.length / 3; seen.set(k, j); o.pos.push(...p.pos.slice(q * 3, q * 3 + 3)); o.nor.push(...p.nor.slice(q * 3, q * 3 + 3)); o.col.push(...p.col.slice(q * 4, q * 4 + 4)); o.uv.push(p.pos[q * 3 + u] + ou, p.pos[q * 3 + v] + ov); } o.idx.push(j); }
+    for (const q of t) { const k = q * 3 + ax; let j = seen.get(k); if (j === undefined) { j = o.pos.length / 3; seen.set(k, j); o.pos.push(...p.pos.slice(q * 3, q * 3 + 3)); o.nor.push(...p.nor.slice(q * 3, q * 3 + 3)); o.col.push(...p.col.slice(q * 4, q * 4 + 4)); /* A screen carries one whole picture, its number says which game runs. */ if (kind === SCREEN) o.uv.push(b[6] + 0.001 + 0.998 * (p.pos[q * 3 + u] - b[u]) / (len[u] || 1), 0.001 + 0.998 * (p.pos[q * 3 + v] - b[v]) / (len[v] || 1)); else o.uv.push(p.pos[q * 3 + u] + ou, p.pos[q * 3 + v] + ov); } o.idx.push(j); }
   }
   // Points that are used together lie together: quicker to draw and smaller to load.
   const [map, k] = MeshoptEncoder.reorderMesh(new Uint32Array(o.idx), true, true), r = { pos: new Array(k * 3), nor: new Array(k * 3), col: new Array(k * 4), uv: new Array(k * 2), idx: o.idx.map((i) => map[i]) };
@@ -93,20 +95,20 @@ function unwrap(p) {
 }
 const UVS = []; // all texture places, divided by the largest at the end so that they pack into 16 bits
 /** Fewer triangles from the same points, for phones and for far away. */
-function simpler(p, colors) {
-  const want = Math.floor((p.idx.length / 3) * 0.36) * 3; if (p.idx.length / 3 < 90) return null;
+function simpler(p, colors, part = 0.36) {
+  const want = Math.floor((p.idx.length / 3) * part) * 3; if (p.idx.length / 3 < (cars ? 24 : 90)) return null;
   const n = p.pos.length / 3, at = new Float32Array(n * 6); for (let i = 0; i < n; i++) { at.set(p.nor.slice(i * 3, i * 3 + 3), i * 6); for (let q = 0; q < 3; q++) at[i * 6 + 3 + q] = colors[i * 4 + q] / 255; }
   // Points that only differ in their texture place count as one, or nothing could be joined across those lines.
   const spot = new Map(), same = Uint32Array.from({ length: n }, (_, i) => { const k = `${Math.round(p.pos[i * 3] * 4000)},${Math.round(p.pos[i * 3 + 1] * 4000)},${Math.round(p.pos[i * 3 + 2] * 4000)},${p.col[i * 4 + 3]},${Math.round(p.nor[i * 3] * 6)},${Math.round(p.nor[i * 3 + 1] * 6)},${Math.round(p.nor[i * 3 + 2] * 6)}`; const j = spot.get(k); if (j !== undefined) return j; spot.set(k, i); return i; });
   const idx = Uint32Array.from(p.idx, (i) => same[i]), [r] = MeshoptSimplifier.simplifyWithAttributes(idx, new Float32Array(p.pos), 3, at, 6, [0.4, 0.4, 0.4, 0.8, 0.8, 0.8], null, want, ERR, ['Prune']);
   return r.length < p.idx.length * 0.8 && r.length ? r : null;
 }
-function mesh(name, p, own) {
+function mesh(name, p, own, part) {
   p = unwrap(p);
   const acc = (type, arr, norm = false) => out.createAccessor().setType(type).setArray(arr).setNormalized(norm).setBuffer(buf), col = new Uint8Array(p.col.length);
   for (let i = 0; i < col.length; i += 4) { for (let q = 0; q < 3; q++) col[i + q] = Math.round(255 * Math.min(1, srgb(Math.max(0, p.col[i + q])))); col[i + 3] = p.col[i + 3] * 8 + 4; }
   const A = [['POSITION', acc('VEC3', new Float32Array(p.pos))], ['NORMAL', acc('VEC3', new Float32Array(p.nor))], ['COLOR_0', acc('VEC4', col, true)], ['TEXCOORD_0', acc('VEC2', new Float32Array(p.uv))]]; UVS.push(A[3][1]);
-  const one = (idx) => { const q = out.createPrimitive().setMaterial(mat).setIndices(acc('SCALAR', idx)); for (const [n, a] of A) q.setAttribute(n, a); return q; }, low = own === undefined ? simpler(p, col) : null;
+  const one = (idx) => { const q = out.createPrimitive().setMaterial(mat).setIndices(acc('SCALAR', idx)); for (const [n, a] of A) q.setAttribute(n, a); return q; }, low = own === undefined ? simpler(p, col, part) : null;
   const m = out.createMesh(name).addPrimitive(one(new Uint32Array(p.idx))); m.low = low ? out.createMesh(`${name}~`).addPrimitive(one(low)) : null; m.tris = [p.idx.length / 3, (low ?? p.idx).length / 3];
   if (own) { m.low = mesh(`${name}~`, own, null); m.tris[1] = own.idx.length / 3; } return m;
 }
@@ -120,6 +122,14 @@ function split(doc) {
 function byName(doc) { const o = new Map(), walk = (n) => { const p = n.getMesh() && collect(n.getMesh().listPrimitives().map((prim) => ({ prim, m: ID, w: n.getWorldMatrix() }))); if (p) o.set(n.getName(), p); n.listChildren().forEach(walk); }; doc.getRoot().listScenes()[0].listChildren().forEach(walk); return o; }
 /** One triangle without a size: a piece that the simple version leaves out. Without any mesh the game would draw the full one. */
 const nothing = (p) => { const three = (a, k) => [0, 1, 2].flatMap(() => a.slice(0, k)); return { pos: three(p.pos, 3), nor: three(p.nor, 3), col: three(p.col, 4), wp: three(p.wp, 3), wn: three(p.wn, 3), lit: [true, true, true], idx: [0, 1, 2] }; };
+/** Says what a car model lacks. */
+function check(id, doc, jobs) {
+  const at = new Map(), walk = (n) => { at.set(n.getName(), n); n.listChildren().forEach(walk); }; doc.getRoot().listScenes()[0].listChildren().forEach(walk); const say = (s) => warn.add(`${id}: ${s}`);
+  for (const n of ['m_wheelFL', 'm_wheelFR', 'm_wheelBL', 'm_wheelBR', 'm_body', 'e_exhaustL', 'e_exhaustR']) if (!at.has(n)) say(`no node ${n}`);
+  const fl = at.get('m_wheelFL')?.getWorldTranslation(), bl = at.get('m_wheelBL')?.getWorldTranslation(); if (fl && (fl[0] < 0 || fl[2] < 0)) say(`m_wheelFL is at ${fl.map((v) => v.toFixed(2))}: left is +x, front is +z`); if (bl && (bl[0] < 0 || bl[2] > 0)) say(`m_wheelBL is at ${bl.map((v) => v.toFixed(2))}: left is +x, back is -z`);
+  let lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9], paint = 0; for (const [, p] of jobs) { for (let i = 0; i < p.wp.length; i++) { lo[i % 3] = Math.min(lo[i % 3], p.wp[i]); hi[i % 3] = Math.max(hi[i % 3], p.wp[i]); } for (let i = 3; i < p.col.length; i += 4) if (p.col[i] === LACQUER) paint++; }
+  const w = hi[0] - lo[0], l = hi[2] - lo[2]; if (!paint) say('nothing is made of lacquer'); if (w < 1.2 || w > 1.7 || l < 1.8 || l > 2.5) say(`is ${w.toFixed(2)} wide and ${l.toFixed(2)} long, should be about 1.45 x 2.1`); if (Math.abs(lo[1]) > 0.04) say(`the wheels stand at y = ${lo[1].toFixed(2)}, not 0`);
+}
 for (const file of readdirSync(src).filter((f) => f.endsWith('.glb') && !f.endsWith('~.glb')).sort()) {
   const id = basename(file, '.glb'), doc = await io.read(join(src, file)), root = out.createNode(id), jobs = []; scene.addChild(root); let lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
   if (rig) {
@@ -131,9 +141,12 @@ for (const file of readdirSync(src).filter((f) => f.endsWith('.glb') && !f.endsW
     const own = existsSync(join(src, `${id}~.glb`)) ? split(await io.read(join(src, `${id}~.glb`))) : null; if (own && AO) shade(own.map((o) => o[2]));
     for (const [name, at, p] of split(doc)) { const q = out.createNode(name).setTranslation(at); root.addChild(q); jobs.push([q, p, own?.find((o) => o[0] === name)?.[2]]); }
   }
-  if (AO) shade(jobs.map((j) => j[1])); let tris = 0, less = 0;
+  // The paint is white with soft shadows in it: the game multiplies it with the player's colour.
+  if (cars) for (const [, p] of jobs) for (let i = 0; i < p.col.length; i += 4) if (p.col[i + 3] === LACQUER) { const v = Math.max(p.col[i], p.col[i + 1], p.col[i + 2]); p.col[i] = p.col[i + 1] = p.col[i + 2] = v; }
+  if (cars) check(id, doc, jobs);
+  if (AO) shade(jobs.map((j) => j[1])); let tris = 0, less = 0; const part = cars ? Math.min(0.5, CAR_LOW / jobs.reduce((a, j) => a + j[1].idx.length / 3, 0)) : undefined;
   // The simpler version hangs under each mesh as a node '~'.
-  for (const [q, p, own] of jobs) { const m = mesh(`${id}_${q.getName()}`, p, own); q.setMesh(m); if (m.low) q.addChild(out.createNode('~').setMesh(m.low)); tris += m.tris[0]; less += m.tris[1]; for (let i = 0; i < p.wp.length; i++) { lo[i % 3] = Math.min(lo[i % 3], p.wp[i]); hi[i % 3] = Math.max(hi[i % 3], p.wp[i]); } }
+  for (const [q, p, own] of jobs) { const m = mesh(`${id}_${q.getName()}`, p, own, part); q.setMesh(m); if (m.low) q.addChild(out.createNode('~').setMesh(m.low)); tris += m.tris[0]; less += m.tris[1]; for (let i = 0; i < p.wp.length; i++) { lo[i % 3] = Math.min(lo[i % 3], p.wp[i]); hi[i % 3] = Math.max(hi[i % 3], p.wp[i]); } }
   report.push([id, tris, less, `${lo.map((v) => v.toFixed(1)).join(',')} .. ${hi.map((v) => v.toFixed(1)).join(',')}`]);
 }
 let S = 1; for (const a of UVS) { const lo = a.getMin([]), v = a.getArray(); for (let i = 0; i < v.length; i++) { v[i] -= Math.floor(Math.min(0, lo[i % 2]) / 8) * 8; S = Math.max(S, v[i]); } }

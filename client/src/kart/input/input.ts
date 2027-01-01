@@ -94,7 +94,7 @@ export function endFrame() { hit.clear(); touch.menu = false; }
 const any = (codes: readonly string[]) => codes.some((c) => down.has(c));
 /** Keys know only left and right: they run to full lock in about an eighth of a second and back faster. Everything else goes through as it is. */
 let eased = 0; const out: Drive = { steer: 0, btn: 0 };
-/** What the driver does in this tick. The same object every time: copy it if you keep it. w, k, n: the world, our kart and its place in w.karts; without them there is no help with steering. */
+/** What the driver does in this tick. The same object every time: copy it if you keep it. w, k, n: the world, our car and its place in w.karts; without them there is no help with steering. */
 export function drive(w?: World, k?: KartState, n = 0): Drive {
   const on = panel.value === 'none', dir = on ? (any(RIGHT) ? 1 : 0) - (any(LEFT) ? 1 : 0) || touch.dir : 0;
   const by = (dir && dir * eased >= 0 ? 8 : 15) / 60; eased = dir > eased ? Math.min(dir, eased + by) : Math.max(dir, eased - by);

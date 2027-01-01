@@ -1,4 +1,4 @@
-/** The line to a Patchwork Prix room. Online it is a WebSocket; alone, the same KartRoom runs inside the browser. */
+/** The line to a Die-Cast Dash room. Online it is a WebSocket; alone, the same KartRoom runs inside the browser. */
 import { KART_PROTOCOL, type KartClientMsg, type KartServerMsg } from '../../../../shared/kart/protocol.ts';
 import { KartRoom } from '../../../../shared/kart/room.ts';
 import { wsBase } from './find.ts';
@@ -9,7 +9,7 @@ export interface Link {
   send(m: KartClientMsg): void; bin(b: Uint8Array<ArrayBuffer>): void; close(): void;
   /** Only when local: the room itself, its clock, and a push to its clock. */ readonly room?: KartRoom; now?(): number; pump?(now: number): void; pause?(on: boolean): void;
 }
-export interface Who { name: string; racer: number; kart: number }
+export interface Who { name: string; paint: number; car: number }
 
 function token(): string {
   try { let t = sessionStorage.getItem('pp-token'); if (!t) { t = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join(''); sessionStorage.setItem('pp-token', t); } return t; } catch { return 'x' + Math.random().toString(36).slice(2) + Date.now(); }
@@ -21,7 +21,7 @@ export class OnlineLink implements Link {
   start(on: LinkEvents) { this.on = on; this.open(); }
   private open() {
     const ws = (this.ws = new WebSocket(this.url)); ws.binaryType = 'arraybuffer';
-    ws.onopen = () => { const { name, racer, kart } = this.first; ws.send(JSON.stringify(this.code ? { t: 'join', code: this.code, v: KART_PROTOCOL, token: this.me, name, racer, kart } : { ...this.first, v: KART_PROTOCOL, token: this.me })); };
+    ws.onopen = () => { const { name, paint, car } = this.first; ws.send(JSON.stringify(this.code ? { t: 'join', code: this.code, v: KART_PROTOCOL, token: this.me, name, paint, car } : { ...this.first, v: KART_PROTOCOL, token: this.me })); };
     ws.onmessage = (e) => {
       if (this.dead || ws !== this.ws) return; if (typeof e.data !== 'string') { this.on.bin(new Uint8Array(e.data as ArrayBuffer)); return; }
       const m = JSON.parse(e.data) as KartServerMsg; if (m.t === 'error') { this.dead = true; ws.close(); }
@@ -45,7 +45,7 @@ export class LocalLink implements Link {
     this.room = new KartRoom('SOLO', (_c, d) => { if (typeof d === 'string') { const m = JSON.parse(d) as KartServerMsg; this.queue.push(() => this.on.msg(m)); } else this.queue.push(() => this.on.bin(d)); }, seed);
   }
   start(on: LinkEvents) {
-    this.on = on; this.queue.push(() => on.status('open')); this.room.join(1, 'local', this.who.name, this.who.racer, this.who.kart, this.t);
+    this.on = on; this.queue.push(() => on.status('open')); this.room.join(1, 'local', this.who.name, this.who.paint, this.who.car, this.t);
     // The session pushes the clock with every picture; this is for screens that draw nothing.
     this.timer = setInterval(() => { const now = performance.now(); if (now - this.last > 90) this.pump(now); }, 50) as unknown as number;
   }

@@ -32,7 +32,7 @@ export class Client {
   drop() { this.up.cut(); this.down.cut(); this.wire.room.drop(this.conn, this.wire.now); this.conn = -1; }
   get(d: string | Uint8Array) { this.down.put(this.wire.now, () => { if (typeof d === 'string') this.on.msg(JSON.parse(d) as KartServerMsg); else this.on.bin(d); }); }
   frame() {
-    this.frames++; const s = this.ses; this.shot = s.update(this.time, () => { if (this.drive) return this.drive(this); const w = s.world!, k = s.kart; return k ? this.bot.think(w, k, w.karts.indexOf(k)) : NO_DRIVE; });
+    this.frames++; const s = this.ses; this.shot = s.update(this.time, () => { if (this.drive) return this.drive(this); const w = s.world!, k = s.car; return k ? this.bot.think(w, k, w.karts.indexOf(k)) : NO_DRIVE; });
     if (s.s?.phase === 'load' && this.loaded !== s.s.race) { this.loaded = s.s.race; s.loaded(); } if (this.shot?.mode === 'race' && this.shot.tick > 300) this.measure(this.shot); else this.old = [];
   }
   private loaded = 0;

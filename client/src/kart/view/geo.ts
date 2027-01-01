@@ -7,10 +7,12 @@ import { KINDS, type Kind } from './kinds.ts';
 
 export interface Geo { pos: Float32Array; nor: Float32Array; /** sRGB colour, and kind * 8 + 4. */ col: Uint8Array; /** Texture place in units. */ uv: Float32Array; idx: Uint32Array }
 /** A shape and its simpler version for far away and for phones. */
-export interface Shape { full: Geo; low: Geo }
+/** far: even simpler, for phones. */
+export interface Shape { full: Geo; low: Geo; far?: Geo }
 export interface Bit { name: string; /** Place in its parent. */ at: THREE.Matrix4; shape: Shape | null; kids: Bit[] }
 export type Model = Bit;
 export const kindNo = (k: Kind) => KINDS.indexOf(k) * 8 + 4;
+/** Screens carry one whole picture, whatever their size. */ const SCREEN = kindNo('screen');
 export const rgb = (c: Color): [number, number, number] => (typeof c === 'string' ? [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255) as [number, number, number] : c);
 
 const v = new THREE.Vector3(), nm = new THREE.Matrix3();
@@ -23,18 +25,19 @@ function take(mesh: THREE.Mesh, m: THREE.Matrix4, uvs: number): Geo {
   }
   return o;
 }
-export interface Piece { shape: Shape; m: THREE.Matrix4; tint?: [number, number, number]; /** Number of the moving part, for figures. */ bone?: number }
+export interface Piece { shape: Shape; m: THREE.Matrix4; tint?: [number, number, number]; /** Number of the moving part, for figures. */ bone?: number; /** Throws no shadow. */ bare?: boolean }
 /** Joins pieces into one geometry. */
-export function join(list: readonly Piece[], low: boolean): THREE.BufferGeometry {
-  let nv = 0, ni = 0, bones = false; for (const p of list) { const g = low ? p.shape.low : p.shape.full; nv += g.pos.length / 3; ni += g.idx.length; bones ||= p.bone !== undefined; }
+export function join(list: readonly Piece[], low: boolean | 'far'): THREE.BufferGeometry {
+  const take = (s: Shape) => (low === 'far' ? s.far ?? s.low : low ? s.low : s.full);
+  let nv = 0, ni = 0, bones = false; for (const p of list) { const g = take(p.shape); nv += g.pos.length / 3; ni += g.idx.length; bones ||= p.bone !== undefined; }
   const pos = new Float32Array(nv * 3), nor = new Int8Array(nv * 4), col = new Uint8Array(nv * 4), uv = new Float32Array(nv * 2), idx = nv < 65536 ? new Uint16Array(ni) : new Uint32Array(ni), bone = bones ? new Uint8Array(nv) : null; let a = 0, b = 0;
   for (const p of list) {
-    const g = low ? p.shape.low : p.shape.full, n = g.pos.length / 3, e = p.m.elements, k = Math.cbrt(Math.abs(p.m.determinant())), flip = p.m.determinant() < 0; nm.getNormalMatrix(p.m); const q = nm.elements;
+    const g = take(p.shape), n = g.pos.length / 3, e = p.m.elements, k = Math.cbrt(Math.abs(p.m.determinant())), flip = p.m.determinant() < 0; nm.getNormalMatrix(p.m); const q = nm.elements;
     for (let i = 0; i < n; i++) {
-      const x = g.pos[i * 3]!, y = g.pos[i * 3 + 1]!, z = g.pos[i * 3 + 2]!, X = g.nor[i * 3]!, Y = g.nor[i * 3 + 1]!, Z = g.nor[i * 3 + 2]!, o = (a + i) * 3, u = (a + i) * 4;
+      const us = g.col[i * 4 + 3] === SCREEN ? 1 : k, x = g.pos[i * 3]!, y = g.pos[i * 3 + 1]!, z = g.pos[i * 3 + 2]!, X = g.nor[i * 3]!, Y = g.nor[i * 3 + 1]!, Z = g.nor[i * 3 + 2]!, o = (a + i) * 3, u = (a + i) * 4;
       pos[o] = e[0]! * x + e[4]! * y + e[8]! * z + e[12]!; pos[o + 1] = e[1]! * x + e[5]! * y + e[9]! * z + e[13]!; pos[o + 2] = e[2]! * x + e[6]! * y + e[10]! * z + e[14]!;
       const nx = q[0]! * X + q[3]! * Y + q[6]! * Z, ny = q[1]! * X + q[4]! * Y + q[7]! * Z, nz = q[2]! * X + q[5]! * Y + q[8]! * Z, l = 127 / (Math.hypot(nx, ny, nz) || 1); nor[u] = nx * l; nor[u + 1] = ny * l; nor[u + 2] = nz * l;
-      uv[(a + i) * 2] = g.uv[i * 2]! * k; uv[(a + i) * 2 + 1] = g.uv[i * 2 + 1]! * k;
+      uv[(a + i) * 2] = g.uv[i * 2]! * us; uv[(a + i) * 2 + 1] = g.uv[i * 2 + 1]! * us;
     }
     col.set(g.col, a * 4); if (p.tint) for (let i = a * 4; i < (a + n) * 4; i += 4) for (let c = 0; c < 3; c++) col[i + c] = Math.min(255, col[i + c]! * p.tint[c]!);
     if (bone) bone.fill(p.bone ?? 0, a, a + n);
@@ -78,6 +81,7 @@ export class Maker {
     const id = pts.map((q) => { const d = [q[0] - a[0]!, q[1] - a[1]!, q[2] - a[2]!], s = d[0]! * u[0]! + d[1]! * u[1]! + d[2]! * u[2]!, t = d[0]! * w[0]! + d[1]! * w[1]! + d[2]! * w[2]!; return this.dot(q[0], q[1], q[2], n[0]! / l, n[1]! / l, n[2]! / l, col, kind, (long ? t : s) * us, (long ? s : t) * us); });
     for (let i = 1; i < id.length - 1; i++) this.tri(id[0]!, id[i]!, id[i + 1]!);
   }
+  /** Takes over everything from another one. */ take(o: Maker) { const n = this.size; for (const v of o.p) this.p.push(v); for (const v of o.n) this.n.push(v); for (const v of o.c) this.c.push(v); for (const v of o.t) this.t.push(v); for (const v of o.f) this.f.push(v + n); }
   get geo(): Geo { return { pos: Float32Array.from(this.p), nor: Float32Array.from(this.n), col: Uint8Array.from(this.c), uv: Float32Array.from(this.t), idx: Uint32Array.from(this.f) }; }
   get shape(): Shape { return one(this.geo); }
 }
@@ -96,6 +100,17 @@ export function boxShape(kind: Kind, color: Color, w: number, h: number, d: numb
 export function cylinderShape(kind: Kind, color: Color, r: number, h: number, sides = 20, r2 = r): Shape {
   const c = rgb(color), k = kindNo(kind), make = (n: number) => { const m = new Maker(), sl = (r - r2) / h; for (let i = 0; i <= n; i++) { const a = (i / n) * Math.PI * 2, s = Math.sin(a), q = Math.cos(a), l = Math.hypot(1, sl); m.dot(s * r, 0, q * r, s / l, sl / l, q / l, c, k, 0, a * r); m.dot(s * r2, h, q * r2, s / l, sl / l, q / l, c, k, h, a * r); if (i) m.quad((i - 1) * 2, i * 2, i * 2 + 1, (i - 1) * 2 + 1); } if (r2 > 0.01) m.face(Array.from({ length: n }, (_, i) => { const a = (i / n) * Math.PI * 2; return [Math.sin(a) * r2, h, Math.cos(a) * r2] as [number, number, number]; }), c, k); return m.geo; };
   return { full: make(sides), low: make(Math.max(6, sides >> 1)) };
+}
+/** A round tube along points. The corners between straight parts are rounded by sharing the direction. */
+export function tubeShape(kind: Kind, color: Color, pts: [number, number, number][], r: number, closed = false): Shape {
+  const c = rgb(color), k = kindNo(kind), P = pts.map((p) => new THREE.Vector3(...p)), n = P.length, make = (sides: number) => {
+    const m = new Maker(), t = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), N = closed ? n + 1 : n; let s = 0, last = -1;
+    for (let i = 0; i < N; i++) {
+      const p = P[i % n]!, q = P[closed ? (i + 1) % n : Math.min(n - 1, i + 1)]!, o = P[closed ? (i + n - 1) % n : Math.max(0, i - 1)]!; if (i) s += p.distanceTo(P[(i - 1) % n]!); t.copy(q).sub(p).normalize().add(v.copy(p).sub(o).normalize()).normalize(); if (i === 0) { a.crossVectors(Math.abs(t.y) < 0.9 ? up : v.set(1, 0, 0), t).normalize(); } else a.addScaledVector(t, -a.dot(t)).normalize(); b.crossVectors(t, a);
+      let first = -1; for (let j = 0; j <= sides; j++) { const g = (j / sides) * Math.PI * 2, x = Math.cos(g), y = Math.sin(g), d = m.dot(p.x + (a.x * x + b.x * y) * r, p.y + (a.y * x + b.y * y) * r, p.z + (a.z * x + b.z * y) * r, a.x * x + b.x * y, a.y * x + b.y * y, a.z * x + b.z * y, c, k, s, g * r); if (!j) first = d; }
+      if (last >= 0) for (let j = 0; j < sides; j++) m.quad(last + j, last + j + 1, first + j + 1, first + j); last = first;
+    } return m.geo;
+  }; return { full: make(r < 0.4 ? 6 : 10), low: make(4) };
 }
 /** From any three.js shape. */
 export function fromThree(g: THREE.BufferGeometry, kind: Kind, color: Color, uvs = 1): Geo { const c = rgb(color), n = g.getAttribute('position').count, col = new Uint8Array(n * 4), T = g.getAttribute('uv'), uv = new Float32Array(n * 2); for (let i = 0; i < n; i++) { col.set([c[0] * 255, c[1] * 255, c[2] * 255, kindNo(kind)], i * 4); if (T) { uv[i * 2] = T.getX(i) * uvs; uv[i * 2 + 1] = T.getY(i) * uvs; } } return { pos: Float32Array.from(g.getAttribute('position').array), nor: Float32Array.from(g.getAttribute('normal').array), col, uv, idx: g.index ? Uint32Array.from(g.index.array) : Uint32Array.from({ length: n }, (_, i) => i) }; }

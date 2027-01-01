@@ -20,7 +20,7 @@ export const SENTENCES = {
   taken: '{token} is taken.', notReady: 'Someone is not ready yet.', twoPlayers: 'You need at least two players.', notRunning: 'The game is not running.', tooLate: 'Too late, the game has moved on.', failed: 'That did not work.',
   tableFull: 'That table is full.', begun: 'That game has already begun, and there is no free seat.', otherWindow: 'You opened this game in another window.', kicked: 'The host took you out of the room.', kickedGame: 'The host took you out of this game.',
   // the server
-  updated: 'The game was updated. Reload the page.', serverFull: 'The server is full. Try again later.', noRoom: 'There is no room {code}.', stampede: '{code} is a room of Scrapyard Stampede.', kart: '{code} is a room of Patchwork Prix.',
+  updated: 'The game was updated. Reload the page.', serverFull: 'The server is full. Try again later.', noRoom: 'There is no room {code}.', stampede: '{code} is a room of Scrapyard Stampede.', kart: '{code} is a room of Die-Cast Dash.',
 } as const;
 export type Sentence = keyof typeof SENTENCES;
 type Holes<T extends string> = T extends `${string}{${infer H}}${infer R}` ? H | Holes<R> : never;

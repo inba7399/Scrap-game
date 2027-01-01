@@ -111,7 +111,7 @@ const HINDI: Record<Sentence, string> = {
   tenPercent: 'गिरवी संपत्तियों का 10% आप बैंक को नहीं दे पाएँगे।', theirTenPercent: 'गिरवी संपत्तियों का 10% दूसरा खिलाड़ी नहीं दे पाएगा।', noOffer: 'आपने कोई सौदा नहीं रखा है।', noOfferToYou: 'आपके लिए कोई सौदा नहीं है।',
   taken: '{token} कोई और ले चुका है।', notReady: 'अभी सब तैयार नहीं हैं।', twoPlayers: 'कम से कम दो खिलाड़ी चाहिए।', notRunning: 'खेल अभी नहीं चल रहा।', tooLate: 'देर हो गई, खेल आगे बढ़ चुका है।', failed: 'यह नहीं हो पाया।',
   tableFull: 'यह कमरा भर चुका है।', begun: 'खेल शुरू हो चुका है और कोई जगह ख़ाली नहीं है।', otherWindow: 'आपने यह खेल दूसरी विंडो में खोला है।', kicked: 'मेज़बान ने आपको कमरे से हटा दिया।', kickedGame: 'मेज़बान ने आपको इस खेल से हटा दिया।',
-  updated: 'खेल नया हो गया है। पेज फिर से खोलें।', serverFull: 'सर्वर भरा हुआ है। थोड़ी देर बाद आएँ।', noRoom: '{code} नाम का कोई कमरा नहीं है।', stampede: '{code} कमरा Scrapyard Stampede का है।', kart: '{code} कमरा Patchwork Prix का है।',
+  updated: 'खेल नया हो गया है। पेज फिर से खोलें।', serverFull: 'सर्वर भरा हुआ है। थोड़ी देर बाद आएँ।', noRoom: '{code} नाम का कोई कमरा नहीं है।', stampede: '{code} कमरा Scrapyard Stampede का है।', kart: '{code} कमरा Die-Cast Dash का है।',
 };
 /** A sentence of the engine in the language of this player. Unknown ones stay as they are. */
 export function why(text: string): string {

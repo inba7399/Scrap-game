@@ -1,7 +1,8 @@
 /** Drivers without a person, and a little steering help for people. Owner: physics.
  *  A bot only presses the same buttons as everybody else. It knows the road (one racing line per track, made once), looks at what lies ahead a few times a second, and makes mistakes according to its skill. */
-import { DRIFT_IN, DRIFT_MID, DRIFT_OUT, TIERS, TRICK, turnRadius } from './drive.ts';
+import { DRIFT_IN, DRIFT_MID, DRIFT_OUT, hold, TIERS, TRICK, turnRadius } from './drive.ts';
 import { EDGE_MOUTH, EDGE_OPEN, EDGE_VERGE, hazardAt, type Path, type Place, SURF_ROUGH, type Track } from './track.ts';
+import { jumpTo } from './items.ts';
 import { CLASSES, type Drive, GO_TICK, HZ, itemOf, KEY, type KartState, THING } from './types.ts';
 import type { World } from './world.ts';
 
@@ -114,6 +115,9 @@ export class Bot {
     const T = w.track, L = linesOf(T), s = w.spots[n]!, p = T.paths[s.path]!, l = L[s.path]!, i = s.i, top = CLASSES[w.setup.speed]!.top, v = Math.max(0, k.speed), fast = v / top, plan = (w.tick + n * 2) % 7 === 0;
     if (plan) this.look(w, k, s.path, s.s, l, p, v, top);
 
+    // In a loop: full throttle, and the wheel only keeps it in its lane. Before it: straight, and no drift.
+    if (k.loop) { this.slide = this.back = this.still = 0; this.rest = 30; const use = this.use(w, k, l, p, i) ? this.held & (KEY.ITEM | KEY.BACK) : 0; return { steer: Math.round(hold(k, clamp(this.off + this.err, -1.5, 1.5)) * 127), btn: KEY.GAS | use }; }
+    let loop = 999; for (const q of p.loops) { let e = q.a - s.s; if (p.closed && e < 0) e += p.length; if (e < loop) loop = e; }
     // Where to: a point ahead on the line, on the branch if it means to take it.
     const reach = (k.drift ? 5 : 6) + v * (k.drift ? 0.26 : 0.32); this.off += clamp(this.want - this.off, -0.1, 0.1); this.err += (this.errTo - this.err) * 0.02;
     const b = this.point(T, L, s.path, s.s, reach);
@@ -124,7 +128,7 @@ export class Bot {
     // Too fast for what comes? Look along the line; braking takes 34 units a second off every second.
     const cap = this.slow ? 0.55 : 0.8 + 0.45 * this.now; let limit = 9; if (this.slow) this.slow--;
     let jump = false; for (let q = 0; q < 40; q += 4) if (p.gap[p.wrap(i + q)]) jump = true;
-    if (!jump) for (let q = 0; q < 34; q += 4) { const R = 1 / Math.max(1e-4, Math.abs(l.bend[p.wrap(i + q)]!)); if (R > 27) continue; const sharp = this.slide || k.drift ? 0.62 : 0.93, x = Math.sqrt(clamp((R / sharp - 5) / 19, 0.09, 2.2)), m = Math.sqrt(x * x + (2 * 26 * q) / (top * top)); if (m < limit) limit = m; }
+    if (!jump) for (let q = 0; q < Math.min(34, loop); q += 4) { const R = 1 / Math.max(1e-4, Math.abs(l.bend[p.wrap(i + q)]!)); if (R > 27) continue; const sharp = this.slide || k.drift ? 0.62 : 0.93, x = Math.sqrt(clamp((R / sharp - 5) / 19, 0.09, 2.2)), m = Math.sqrt(x * x + (2 * 26 * q) / (top * top)); if (m < limit) limit = m; }
     if (fast > limit) btn = fast > limit + 0.12 && k.ground ? KEY.BRAKE : 0; else if ((fast > cap || (s.half < 4 && fast > 0.8 + 0.2 * this.now)) && !jump) btn = 0;
 
     // Drift: swing out, hop where the bend begins, slide to the inside, let go when it opens or when there is no room left.
@@ -141,7 +145,7 @@ export class Bot {
       // In the hop.
       if (++this.hopping > 26 || ramp) { this.slide = 0; this.rest = 20; } else { btn |= KEY.DRIFT; steer = this.slide * clamp(steer * this.slide, 0.32, 0.6); this.from = this.lane; }
     } else {
-      const go = B && this.keen && !this.branch && !jump; this.lane = clamp(this.lane + (go && to > 0 ? 0.025 : -0.02), 0, clamp(((B?.r ?? 0) - 22) / 20, 0.3, 1));
+      const go = B && this.keen && !this.branch && !jump && loop > 70; this.lane = clamp(this.lane + (go && to > 0 ? 0.025 : -0.02), 0, clamp(((B?.r ?? 0) - 22) / 20, 0.3, 1));
       if (this.rest) this.rest--; else if (go && k.ground && fast > 0.7 && s.on === 0 && (rd > 60 || rd < 0) && !k.squash && to < 1 + v * 0.13 && left > 36 && !l.soft[i] && !l.soft[p.wrap(i + 15)]) { this.slide = B.dir; this.hopping = 0; btn |= KEY.DRIFT; }
     }
     // A trick on a ramp.
@@ -172,13 +176,13 @@ export class Bot {
     if (this.rnd() < 0.05) { this.errTo = (this.rnd() * 2 - 1) * (1.9 * (1 - sk) + 0.15); this.trick = this.rnd() < 0.25 + 0.75 * sk; }
     if (!this.slow && this.rnd() < 0.006 * (1 - sk)) this.slow = 25 + Math.round(this.rnd() * 30); // looks at the scenery for a moment
 
-    // The next fork. Decided once per lap and fork.
+    // The next fork. Decided once per lap and fork: good drivers know the short and the hidden ways, the others sometimes end up on a long one.
     if (path) this.branch = 0;
-    else { let near = 0; for (let b = 1; b < T.paths.length; b++) { const q = T.paths[b]!, e = gone(q.from); if (e > -55 && e < 45) { near = b; if (this.fork !== b && e > 0) { this.fork = b; const save = q.to - q.from - q.length; const thin = narrow(q) < 4 ? 0.5 * (1 - sk) : 0; this.branch = this.rnd() < clamp(0.3 + save / 60 + 0.25 * sk - thin, 0.06, 0.85) ? b : 0; } } } if (!near) { this.fork = -1; this.branch = 0; } }
+    else { let near = 0; for (let b = 1; b < T.paths.length; b++) { const q = T.paths[b]!, e = gone(q.from); if (e > -55 && e < 45) { near = b; if (this.fork !== b && e > 0) { this.fork = b; const def = T.def.branches![b - 1]!, thin = narrow(q) < 4 ? 0.4 * (1 - sk) : 0; this.branch = this.rnd() < clamp((def.kind === 'short' ? 0.35 + 0.4 * sk : def.kind === 'even' ? 0.5 : 0.22 - 0.17 * sk) * (def.hidden ? 0.15 + 0.55 * sk : 1) - thin, 0.03, 0.85) ? b : 0; } } } if (!near) { this.fork = -1; this.branch = 0; } }
 
     inWay.n = 0;
     for (const o of w.karts) { if (o === k || o.path !== path || o.rescue) continue; const e = gone(w.spots[w.karts.indexOf(o)]!.s), dv = v - o.speed; if (e > 1.5 && e < 6 + dv * 1.4 && dv > 0.8) block(e, o.d, 1.75, 2); }
-    for (const q of w.things) { if (q.path !== path || (q.kind !== THING.JAM && q.kind !== THING.BOMB)) continue; const e = gone(q.i * p.step); if (e > 1 && e < 18 + 26 * sk) block(e, aside(p, q.i, q.x, q.z), q.kind === THING.BOMB ? 4 : 1.9, 5); }
+    for (const q of w.things) { if (q.path !== path || (q.kind !== THING.SLIME && (q.kind !== THING.FIRE || !q.n))) continue; const e = gone(q.i * p.step); if (e > 1 && e < 18 + 26 * sk) block(e, aside(p, q.i, q.x, q.z), q.kind === THING.FIRE ? 2.6 : 1.9, 5); }
     for (const h of l.hazards) for (let e = 3; e < 20 + v * 1.1; e += 2.5) {
       const t = (w.tick / HZ + e / Math.max(8, v)) / h.period + h.phase, f = Math.floor((t - Math.floor(t)) * PHASES), q = h.s[f]!; if (q !== q || Math.abs(gone(q) - e) > h.r + 1.6) continue;
       block(e, h.d[f]!, h.r + 1.3, 6);
@@ -209,11 +213,12 @@ export class Bot {
     const sx = Math.sin(k.yaw), sz = Math.cos(k.yaw); let front = 1e9, behind = 1e9;
     for (const o of w.karts) { if (o === k || o.rescue || o.done || o.safe) continue; const x = o.x - k.x, z = o.z - k.z, a = x * sx + z * sz, b = Math.abs(z * sx - x * sz); if (Math.abs(o.y - k.y) > 3) continue; if (a > 0 && b < 1 + a * 0.07) front = Math.min(front, a); if (a < 0 && b < 1.5 - a * 0.1) behind = Math.min(behind, -a); }
     switch (id) {
-      case 'key': case 'keys': return (straight && !k.boost && !k.drift && k.ground) || late ? go() : false;
+      case 'turbo': case 'turbos': return (straight && !k.boost && !k.drift && k.ground) || late ? go() : false;
       case 'rocket': case 'rockets': return front < 34 && front > 3 ? go() : behind < 16 && behind > 3 && this.now > 0.35 ? go(true) : late ? go() : false;
       case 'seeker': return k.place > 1 ? go() : late ? go() : false;
-      case 'jam': return behind < 22 && behind > 2.5 ? go() : late ? go() : false;
-      case 'bomb': return front < 30 && front > 13 ? go() : behind < 16 && behind > 5 ? go(true) : late ? go(true) : false;
+      case 'zap': return jumpTo(w, k, false) ? go() : false;
+      case 'slime': case 'slimes': return behind < 22 && behind > 2.5 ? go() : late ? go() : false;
+      case 'fire': return front < 45 && front > 4 ? go() : behind < 16 && behind > 5 ? go(true) : late ? go(true) : false;
       case 'shield': { let hunted = false; for (const t of w.things) if (t.target === k.id && (t.kind === THING.SEEKER || t.kind === THING.COMET)) hunted = true; return hunted || (k.place === 1 ? this.rnd() < 0.015 : this.rnd() < 0.04) ? go() : false; }
       default: return go();
     }

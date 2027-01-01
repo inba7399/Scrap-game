@@ -2,7 +2,8 @@
 import type { KartEvent } from '../../../shared/kart/types.ts';
 import type { Shot } from './view/api.ts';
 
-export type Mood = { at: 'menu' } | { at: 'race'; track: string } | { at: 'podium' };
+/** results: the table of points between two races. podium: the winners' stand. */
+export type Mood = { at: 'menu' } | { at: 'race'; track: string } | { at: 'results' } | { at: 'podium' };
 export interface KartSound {
   /** 0..1 each. */ volume(music: number, sfx: number): void;
   /** Which tune. Called when it changes. */ mood(m: Mood): void; /** The last lap has begun: the tune gets quicker. */ hurry(on: boolean): void;

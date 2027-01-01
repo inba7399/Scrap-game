@@ -3,7 +3,7 @@
 import { useEffect, useRef } from 'preact/hooks';
 import { KEY } from '../../../../shared/kart/types.ts';
 import { latchTouch, touch } from '../input/input.ts';
-import { steering } from '../input/tilt.ts';
+import { steering, tilt } from '../input/tilt.ts';
 import { hud, settings } from '../store.ts';
 import { cx } from './bits.tsx';
 import { Icon } from './icons.tsx';
@@ -56,12 +56,18 @@ function Stick({ size }: { size: number }) {
     </div>
   );
 }
+/** How far the phone is turned, as a light that runs along a piece of track. */
+function TiltGauge() {
+  const dot = useRef<HTMLElement>(null);
+  useEffect(() => { let id = 0, last = 9; const f = () => { id = requestAnimationFrame(f); if (Math.abs(tilt.value - last) < 0.01) return; last = tilt.value; if (dot.current) dot.current.style.transform = `translate3d(${(last * 50).toFixed(1)}%, 0, 0)`; }; f(); return () => cancelAnimationFrame(id); }, []);
+  return <span class="tiltbar" aria-hidden="true"><i ref={dot}><b /></i></span>;
+}
 const TierRing = () => <span class="tiers" data-tier={hud.tier.value}><i /><i /><i /></span>;
 export function TouchPad() {
   const box = useKeys(), { touchSize, touchFlip, autoGas } = settings.value, by = steering.value;
   return (
     <div class={cx('pad', touchFlip && 'flip', `by-${by}`, !autoGas && 'gas')} ref={box} data-ui style={{ '--s': String(touchSize) }}>
-      {by === 'stick' ? <Stick size={touchSize} /> : null}
+      {by === 'stick' ? <Stick size={touchSize} /> : by === 'tilt' ? <TiltGauge /> : null}
       {by === 'buttons' ? <><span class="tkey arrow a1" data-bit={LEFT}><Icon n="left" /></span><span class="tkey arrow a2" data-bit={RIGHT}><Icon n="right" /></span></> : null}
       <span class="tkey brake" data-bit={KEY.BRAKE}><Icon n="brake" /><b>Brake</b></span>
       <span class="tkey look" data-bit={KEY.BACK}><Icon n="turnback" /></span>

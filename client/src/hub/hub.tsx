@@ -72,7 +72,7 @@ function Hub({ open, note }: { open: Open; note: string }) {
           </button>
         ))}
       </main>
-      <p class="h-hint">Scrapyard Stampede and Patchwork Prix are played with the phone held sideways.</p>
+      <p class="h-hint">Scrapyard Stampede and Die-Cast Dash are played with the phone held sideways.</p>
       {join ? <Join open={open} back={() => showJoin(false)} /> : null}
     </div>
   );

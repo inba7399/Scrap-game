@@ -1,5 +1,5 @@
 /** The server of all games: hosts the rooms and, after a build, the files too. One process, one port.
- *  Scrapyard Stampede talks on /ws, Patchwork Prix on /ws/kart, the Business Game on /ws/business; a room code belongs to one of them, GET /find/<CODE> says to which. */
+ *  Scrapyard Stampede talks on /ws, Die-Cast Dash on /ws/kart, the Business Game on /ws/business; a room code belongs to one of them, GET /find/<CODE> says to which. */
 import { createServer } from 'node:http';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
@@ -102,7 +102,7 @@ kartWss.on('connection', (ws) => {
         const code = m.t === 'create' ? newCode() : String(m.code ?? '').trim().toUpperCase(); let r = karts.get(code);
         if (m.t === 'create') { if (full()) return fail('full', 'The server is full. Try again later.'); r = new KartRoom(code, kartSend); karts.set(code, r); }
         if (!r) return rooms.has(code) ? fail('nocode', `${code} is a room of Scrapyard Stampede.`) : fail('nocode', `There is no room ${code.slice(0, 4)}.`);
-        if (!r.join(id, m.token.slice(0, 64), m.name, m.racer, m.kart, steady())) return fail('full', 'That room is full.'); room = r;
+        if (!r.join(id, m.token.slice(0, 64), m.name, m.paint, m.car, steady())) return fail('full', 'That room is full.'); room = r;
       } else if (m.t === 'leave') { room?.leave(id); room = null; } else room?.message(id, m, steady());
     } catch { /* a broken message is ignored */ }
   });

@@ -1,20 +1,22 @@
-/** The screens of Patchwork Prix. The 3D scene stays visible behind all of them. */
+/** The screens of Die-Cast Dash. The 3D scene stays visible behind most of them. */
 import { effect, untracked } from '@preact/signals';
 import { render } from 'preact';
 import { startTilt } from '../input/tilt.ts';
 import { device, line, loading, panel, room, settings, toasts } from '../store.ts';
-import { watchPads } from './icons.tsx';
+import { closePanel } from './bits.tsx';
+import { Paints, watchPads } from './icons.tsx';
 import { Cut } from './letters.tsx';
 import { LobbyScreen } from './lobby.tsx';
 import { Panels } from './panels.tsx';
 import { RaceScreen } from './race.tsx';
 import { ResultsScreen, ScoreScreen } from './score.tsx';
-import { installSkins } from './skins.ts';
 import './style.css';
 import { TitleScreen } from './title.tsx';
-import { LoadScreen, VoteScreen } from './vote.tsx';
+import { LoadScreen, VoteScreen } from './tracks.tsx';
 
 function Screen() {
+  // In the garage the car alone counts.
+  if (panel.value === 'garage') return null;
   switch (room.value?.phase) {
     case undefined: return <TitleScreen />;
     case 'lobby': return <LobbyScreen />;
@@ -25,20 +27,19 @@ function Screen() {
     case 'results': return <ResultsScreen />;
   }
 }
-const Toasts = () => <div class="toasts" aria-live="polite">{toasts.value.map((t) => <p key={t.id} class="k-paper">{t.text}</p>)}</div>;
-const Lost = () => (line.value === 'lost' && room.value ? <div class="lost k-red" role="alert">Connection lost. Trying again.</div> : null);
+const Toasts = () => <div class="toasts" aria-live="polite">{toasts.value.map((t) => <p key={t.id}>{t.text}</p>)}</div>;
+const Lost = () => (line.value === 'lost' && room.value ? <div class="lost" role="alert">Connection lost. Trying again.</div> : null);
 /** Shown by CSS only: phones held upright. */
-const Turn = () => <div class="rotate" data-ui><svg viewBox="0 0 120 120" aria-hidden="true"><g transform="rotate(-24 60 60)"><rect x="10" y="34" width="100" height="54" rx="9" fill="#4a2c1b" /><rect x="20" y="40" width="76" height="42" rx="3" fill="#c49a6c" /><path d="M26 74q20-30 34-12t34-14" stroke="#7d5630" stroke-width="9" fill="none" /></g><path d="M14 96c16 14 44 18 66 10M72 98l10 8-11 7" stroke="#ffae2e" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round" /></svg><Cut text="Turn your phone" /><p>Hold it sideways, like a steering wheel.</p></div>;
-const App = () => <><Screen /><Panels /><Lost /><Toasts /><Turn /></>;
+const Turn = () => <div class="rotate" data-ui><svg viewBox="0 0 160 130" aria-hidden="true"><g transform="rotate(-20 80 62)"><path d="M18 30h124l8 8v50l-8 8H18l-8-8V38z" fill="#05091a" stroke="#cfd9ea" stroke-width="4" /><path d="M26 38h108v50H26z" fill="#16264f" /><path d="M26 78C60 82 62 54 84 54S112 70 134 58" stroke="#b8430a" stroke-width="17" fill="none" /><path d="M26 77C60 81 62 53 84 53S112 69 134 57" stroke="#f26a1b" stroke-width="13" fill="none" /><path d="M26 77C60 81 62 53 84 53S112 69 134 57" stroke="#fff" stroke-width="2.500" stroke-dasharray="10 9" fill="none" /></g><path d="M20 108c24 18 66 20 96 6M104 104l14 8-9 13" stroke="#ffc21a" stroke-width="7" fill="none" /></svg><Cut text="Turn your phone" /><p>Hold it sideways, like a steering wheel.</p></div>;
+const App = () => <><Paints /><Screen /><Panels /><Lost /><Toasts /><Turn /></>;
 
-/** Call once, after the game has filled `act`. root: the #ui element. The screens appear as soon as their paper and cardboard are painted, a tenth of a second later. */
+/** Call once, after the game has filled `act`. root: the #ui element. */
 export function mountUI(root: HTMLElement) {
-  watchPads(); let shown = false; const show = () => { if (!shown) { shown = true; render(<App />, root); } };
-  void installSkins(document.documentElement).then(show, show); setTimeout(show, 1500);
+  watchPads(); render(<App />, root);
   effect(() => { root.dataset.device = device.value; });
   effect(() => { if (device.value === 'touch' && settings.value.steering === 'tilt') untracked(startTilt); });
-  // Leaving a room while its menu is open must not leave the menu there.
-  let had = false; effect(() => { const r = !!room.value; if (had && !r && panel.peek() === 'pause') panel.value = 'none'; had = r; });
+  // What belongs to the lobby or the pause menu must not stay open when the race begins or the room is left.
+  let was: string | undefined; effect(() => { const p = room.value?.phase; if (p !== was) { const o = panel.peek(); if (o === 'garage' || o === 'tracks' || o === 'rules' || (o === 'pause' && !p)) untracked(() => { panel.value = 'none'; closePanel(); }); } was = p; });
   // The focus ring helps with keys and controllers and is noise with a mouse.
   addEventListener('pointerdown', (e) => { root.toggleAttribute('data-mouse', e.pointerType === 'mouse'); }, true);
   addEventListener('keydown', (e) => {

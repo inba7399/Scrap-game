@@ -5,7 +5,7 @@ Party games for 1 to 6 players in the browser, on PC and phones. The first page 
 | Address | Game | What it is |
 |---|---|---|
 | `/stampede` | Scrapyard Stampede | build the course together, then race it (3D platformer) |
-| `/kart` | Patchwork Prix | toy karts with rockets and shields race through a house (3D kart racer) |
+| `/kart` | Die-Cast Dash | toy cars with rockets and shields race on orange track through a house (3D racing) |
 | `/business` | Business Game | buy cities, build hotels, trade; the richest one wins (3D board game, 1 to 4 players) |
 
 Old invite links (`/#ABCD`) still open the first game. One server and one port run all three.
@@ -21,34 +21,36 @@ The Indian trading board game on a green board with small 3D figures that walk f
 
 How it is made: `docs/business.md` (rules, board, look, budgets, where is what). Prices, rents and cards: `shared/business/board.ts` and `cards.ts`; `tests/business-numbers.test.ts` measures how long games take with them. Test bench while `npm run dev` runs: `http://localhost:5180/stagelab.html?state=mid` (also `?play=bots`).
 
-# Patchwork Prix
+# Die-Cast Dash
 
-Seven big tracks through a miniature world around the house: a cardboard meadow, the playroom, the piano parlor, the kitchen, the clockmaker's bench, the tinkerer's lab and the attic. Six racers, six karts, twelve power-ups. Drift through a bend, let go when the sparks change colour and you get a boost; press the drift button at the top of a jump for a trick.
+Small die-cast cars on bright orange track, one to six players. Six tracks in three rooms: Bunk Bed Bolt and Bookstack Run in the bedroom, Garage Spiral and Shark Bite Alley in the garage, Neon Loop and Dino Strike in the arcade. Loops, jumps, spirals, things that bite, and ways that no sign shows: some are short, some take you a long way round. Eight cars with their own strengths in eight colours, thirteen power-ups in six kinds of bubbles. Drift through a bend, let go when the sparks change colour and you get a boost; press the drift button on a jump for a trick.
 
 | | Steer | Gas / brake | Drift, hop, trick | Use power-up | Look back |
 |---|---|---|---|---|---|
 | Keyboard | A D or left, right | W S or up, down | Space or Shift | E or Enter | Q or C |
 | Controller | left stick or D-pad | right / left trigger, or bottom / right button | shoulder buttons | left button | top button |
-| Phone | tilt it like a steering wheel, or stick, or arrows | by itself | big button | item button | small button |
+| Phone | tilt it like a steering wheel, or stick, or arrows | by itself | big button | bubble button | small button |
 
-- Look back while using a power-up to send it the other way: rockets backwards, jam forwards.
+- The bubble shows what is in it. Who is further behind gets the stronger one of its kind.
+- Look back while using a power-up to send it the other way: rockets backwards, slime forwards.
 - Press gas just when the third start light comes on for a flying start; much earlier and the wheels spin. On phones hold the drift button instead.
-- Tilt steering needs an `https` address (Render has one). iPhones ask for permission once: "Turn on tilt steering" on the first screen. If it is refused or missing, the stick takes over. Sensitivity and direction are in the settings.
-- "On this device" plays against bots without a connection. Rooms: one player creates, the others type the 4-letter code or open the invite link. Bots fill free places.
+- Tilt steering needs an `https` address (Render has one). iPhones ask for permission once, with the first tap. If it is refused or missing, the stick takes over. Sensitivity and direction are in the settings.
+- "Practice" plays against bots without a connection. Rooms: one player creates, the others type the 4-letter code or open the invite link. Bots fill free places.
 
 Cups of 1, 3 or 5 races, three speeds, power-ups on or off, bots from easy to hard.
 
-How it is made: `docs/kart.md` (rules for everybody who works on it) and `docs/kart-levels.md` (tracks).
+How it is made: `docs/kart.md` (rules for everybody who works on it) and `docs/kart-tracks.md` (rooms and tracks).
 
 | Folder | What |
 |---|---|
-| `shared/kart/` | driving, contact, power-ups, bots, tracks, rooms; the same code on the server and in the browser |
-| `client/src/kart/view/` | picture: patterns, roads, scenery, karts, effects, camera |
-| `client/src/kart/themes/`, `art/kart/` | the dress of each world and its models (built by scripts, no downloads) |
-| `client/src/kart/{ui,input,net}/`, `audio.ts` | screens, tilt and touch, connection, sound (made in code, no recordings) |
+| `shared/kart/` | driving, loops, contact, power-ups, bots, tracks, rooms; the same code on the server and in the browser |
+| `client/src/kart/view/` | picture: materials, track, light, cars, effects, camera |
+| `client/src/kart/worlds/`, `art/kart/` | the three rooms, and the models (built by scripts, no downloads) |
+| `client/src/kart/{ui,input,net}/` | screens, tilt and touch, connection |
+| `client/src/kart/audio.ts` and the files beside it | sound and music, made in code, no recordings |
 | `client/src/hub/`, `client/src/boot.ts` | the shelf |
 
-Test benches while `npm run dev` runs: `http://localhost:5180/kartlab.html?track=meadow&u=3&cam=chase` for a track, `?model=karts.boiler` for a model, `/kart?auto` lets a bot drive for you. `node tools/kart-pictures.mjs` renews the pictures of the tracks in the menus.
+Test benches while `npm run dev` runs: `http://localhost:5180/kartlab.html?track=bunk&u=3&cam=chase` for a track, `?model=cars.blaze` for a model, `?race=spiral` for a race of bots, `/kart?demo=lobby` for a screen with made-up data (list in `ui/demo.ts`), `/kart?auto` lets a bot drive for you. `node tools/kart-pictures.mjs` renews the pictures of the cars and tracks in the menus.
 
 # Scrapyard Stampede
 

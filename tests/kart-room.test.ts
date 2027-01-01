@@ -3,13 +3,14 @@ import { address, type KartPhase, type KartServerMsg, MS, packInput, packSnap, r
 import { KartRoom, TIME } from '../shared/kart/room.ts';
 import { TRACKS } from '../shared/kart/tracks/index.ts';
 import { GO_TICK, KEY, POINTS } from '../shared/kart/types.ts';
+const TRACK = TRACKS[0]!.id;
 
 /** A room with a clock of its own. People are connection numbers; load: they report the track as loaded by themselves. */
 function table(seed = 1) {
   const got: Record<number, KartServerMsg[]> = {}, snaps: Record<number, Uint8Array[]> = {}, room = new KartRoom('TEST', (c, d) => { if (typeof d === 'string') (got[c] ??= []).push(JSON.parse(d)); else (snaps[c] ??= []).push(d.slice()); }, seed); let t = 1000, load = true;
   const o = {
     room, got, snaps, now: () => t, auto: (on: boolean) => { load = on; },
-    join: (c: number, token = 'token-' + c, racer = c - 1) => room.join(c, token, 'P' + c, racer, 0, t), say: (c: number, m: Parameters<KartRoom['message']>[1]) => room.message(c, m, t),
+    join: (c: number, token = 'token-' + c, paint = c - 1) => room.join(c, token, 'P' + c, paint, 0, t), say: (c: number, m: Parameters<KartRoom['message']>[1]) => room.message(c, m, t),
     go(ms: number, stop?: () => boolean) { for (const end = t + ms; t < end;) { t += 1000 / 60; if (load && room.s.phase === 'load') for (const c of room.conns.values()) if (c.online) room.message(c.id, { t: 'loaded', race: room.s.race }, t); room.tick(t); if (stop?.()) return true; } return false; },
     until: (p: KartPhase, ms: number) => o.go(ms, () => room.s.phase === p), start() { for (const c of room.conns.values()) o.say(c.id, { t: 'ready', on: true }); o.say([...room.conns.values()].find((c) => c.seat === room.s.host)!.id, { t: 'start' }); },
     ids: () => room.s.seats.map((q) => q.id), seat: (c: number) => room.seat(room.conns.get(c)?.seat ?? -1), errors: (c: number) => (got[c] ?? []).flatMap((m) => (m.t === 'error' ? [m.code] : [])),
@@ -19,11 +20,11 @@ function table(seed = 1) {
 function shorten(room: KartRoom, but: number[] = []) { const w = room.world!; for (const k of w.karts) if (!but.includes(k.id)) k.lap = w.setup.laps - 1; }
 
 describe('kart room: lobby', () => {
-  it('six people fit, the seventh does not, racers stay different', () => { const g = table(); for (let i = 1; i <= 6; i++) expect(g.join(i, 'token-' + i, 0)).toBe(true); expect(g.join(7)).toBe(false); expect(new Set(g.room.s.seats.map((q) => q.racer)).size).toBe(6); expect(g.ids()).toEqual([1, 2, 3, 4, 5, 6]); });
-  it('bots give way to people and swap racers with them; a racer of a person is taken', () => {
-    const g = table(); g.join(1); g.say(1, { t: 'set', s: { fill: false } }); for (let i = 0; i < 7; i++) g.say(1, { t: 'bot', add: true }); expect(g.room.s.seats.length).toBe(6); expect(g.join(2, 'token-2', 0)).toBe(true); expect(g.room.s.seats.filter((q) => q.bot).length).toBe(4); expect(new Set(g.room.s.seats.map((q) => q.racer)).size).toBe(6);
-    const b = g.room.s.seats.find((q) => q.bot)!; g.say(2, { t: 'seat', racer: b.racer, kart: 4, name: '  Zoë<> ' }); expect(g.seat(2)).toMatchObject({ kart: 4, name: 'Zoë' }); expect(new Set(g.room.s.seats.map((q) => q.racer)).size).toBe(6);
-    g.say(2, { t: 'seat', racer: 0 }); expect(g.seat(2)!.racer).not.toBe(0); expect(g.got[2]!.some((m) => m.t === 'no')).toBe(true);
+  it('six people fit, the seventh does not, colours stay different', () => { const g = table(); for (let i = 1; i <= 6; i++) expect(g.join(i, 'token-' + i, 0)).toBe(true); expect(g.join(7)).toBe(false); expect(new Set(g.room.s.seats.map((q) => q.paint)).size).toBe(6); expect(g.ids()).toEqual([1, 2, 3, 4, 5, 6]); });
+  it('bots give way to people and swap colours with them; the colour of a person is taken', () => {
+    const g = table(); g.join(1); g.say(1, { t: 'set', s: { fill: false } }); for (let i = 0; i < 7; i++) g.say(1, { t: 'bot', add: true }); expect(g.room.s.seats.length).toBe(6); expect(g.join(2, 'token-2', 0)).toBe(true); expect(g.room.s.seats.filter((q) => q.bot).length).toBe(4); expect(new Set(g.room.s.seats.map((q) => q.paint)).size).toBe(6);
+    const b = g.room.s.seats.find((q) => q.bot)!; g.say(2, { t: 'seat', paint: b.paint, car: 4, name: '  Zoë<> ' }); expect(g.seat(2)).toMatchObject({ car: 4, name: 'Zoë' }); expect(new Set(g.room.s.seats.map((q) => q.paint)).size).toBe(6);
+    g.say(2, { t: 'seat', paint: 0 }); expect(g.seat(2)!.paint).not.toBe(0); expect(g.got[2]!.some((m) => m.t === 'no')).toBe(true);
   });
   it('only the host decides, and only when everybody is ready', () => {
     const g = table(); g.join(1); g.join(2); g.say(2, { t: 'set', s: { races: 5 } }); g.say(2, { t: 'start' }); g.say(2, { t: 'kick', id: 1 }); expect(g.room.s).toMatchObject({ phase: 'lobby', settings: { races: 3 } }); expect(g.ids()).toEqual([1, 2]);
@@ -51,19 +52,19 @@ describe('kart room: a cup', () => {
     g.say(1, { t: 'next' }); g.go(50); expect(room.s).toMatchObject({ phase: 'lobby', race: 0 }); expect(g.ids()).toEqual([1, 2]);
   });
   it('a real race alone against bots, start to finish, with the limit after the first person', () => {
-    const g = table(7), { room } = g; g.join(1); g.say(1, { t: 'set', s: { races: 1, track: 'meadow' } }); g.start(); expect(g.until('race', 3000)).toBe(true); expect(g.until('score', 400_000)).toBe(true);
+    const g = table(7), { room } = g; g.join(1); g.say(1, { t: 'set', s: { races: 1, track: TRACK } }); g.start(); expect(g.until('race', 3000)).toBe(true); expect(g.until('score', 400_000)).toBe(true);
     // Nobody drives, so a bot does. It gets a real time and the race ends without waiting for a person.
     const r = room.s.results; expect(r.every((q) => q.time > 0)).toBe(true); expect(r[0]!.best).toBeGreaterThan(600); expect(r[0]!.time).toBeLessThan(60 * 240); g.go(9200); expect(room.s.phase).toBe('results'); g.go(41_000); expect(room.s.phase).toBe('lobby');
   });
   it('when the first person is home, the others have half a minute; then bots get a time and people do not', () => {
-    const g = table(3), { room } = g; g.join(1); g.join(2); g.say(1, { t: 'set', s: { races: 1, track: 'meadow', bots: 0 } }); g.start(); g.until('race', 3000); let t = 0; const one = new Int8Array(128), gas = new Uint8Array(128);
+    const g = table(3), { room } = g; g.join(1); g.join(2); g.say(1, { t: 'set', s: { races: 1, track: TRACK, bots: 0 } }); g.start(); g.until('race', 3000); let t = 0; const one = new Int8Array(128), gas = new Uint8Array(128);
     // Person 2 is there, but stands still. Person 1 is put before the line.
     const keep = () => { t = room.world!.tick + 5; if (t > 8) for (const c of [1, 2]) room.binary(c, packInput(t, 8, one, gas), g.now()); return false; };
     g.go(8000, keep); gas.fill(KEY.GAS); const k = room.world!.byId(1)!; k.done = room.world!.tick; g.go(600, keep); const left = room.s.ends - g.now(); expect(left).toBeGreaterThan(28_000); expect(left).toBeLessThanOrEqual(30_000); gas.fill(0);
     const was = room.s.ends; g.go(40_000, () => { keep(); return room.s.phase !== 'race'; }); expect(room.s.phase).toBe('score'); expect(Math.abs(g.now() - was)).toBeLessThan(40); for (const q of room.s.results) if (q.id === 2) expect(q.time).toBe(0); else expect(q.time).toBeGreaterThan(0);
   }, 30_000);
   it('loading waits for everybody, but not for ever', () => {
-    const g = table(); g.auto(false); g.join(1); g.join(2); g.say(1, { t: 'set', s: { track: 'meadow' } }); g.start(); expect(g.room.s.phase).toBe('load'); g.say(1, { t: 'loaded', race: 1 }); g.go(5000); expect(g.room.s.phase).toBe('load'); expect(g.seat(1)!.ready).toBe(true); expect(g.seat(2)!.ready).toBe(false); g.go(15_200); expect(g.room.s.phase).toBe('race');
+    const g = table(); g.auto(false); g.join(1); g.join(2); g.say(1, { t: 'set', s: { track: TRACK } }); g.start(); expect(g.room.s.phase).toBe('load'); g.say(1, { t: 'loaded', race: 1 }); g.go(5000); expect(g.room.s.phase).toBe('load'); expect(g.seat(1)!.ready).toBe(true); expect(g.seat(2)!.ready).toBe(false); g.go(15_200); expect(g.room.s.phase).toBe('race');
   });
 });
 
@@ -79,41 +80,41 @@ describe('kart room: coming and going', () => {
     expect([g.seat(22)!.id, g.seat(3)!.id].every((id) => id >= 1 && id <= 6)).toBe(true);
   }, 60_000);
   it('who leaves in the middle of a race and comes back drives the same kart again; who was thrown out does not', () => {
-    const g = table(3), { room } = g; g.join(1); g.join(2); g.say(1, { t: 'set', s: { races: 3, track: 'meadow' } }); g.start(); g.until('race', 5000); g.go(9000); const id = g.seat(2)!.id, name = g.seat(2)!.name; room.leave(2); g.go(2000); expect(room.seat(id)!.bot).toBe(true);
+    const g = table(3), { room } = g; g.join(1); g.join(2); g.say(1, { t: 'set', s: { races: 3, track: TRACK } }); g.start(); g.until('race', 5000); g.go(9000); const id = g.seat(2)!.id, name = g.seat(2)!.name; room.leave(2); g.go(2000); expect(room.seat(id)!.bot).toBe(true);
     expect(g.join(22, 'token-2')).toBe(true); expect(g.seat(22)).toMatchObject({ id, name, bot: false, online: true, waiting: false }); expect(room.s.seats.length).toBe(6); const k = room.world!.byId(id)!; g.go(3000); expect(k.speed).toBeGreaterThan(8);
     const steer = new Int8Array(128).fill(-100), btn = new Uint8Array(128).fill(KEY.GAS); let n = 0; g.go(200, () => { room.binary(22, packInput(room.world!.tick + 4, 6, steer, btn), g.now()); return ++n > 10; }); expect(k.in).toBe(-100);
     g.say(1, { t: 'kick', id }); g.go(500); expect(room.seat(id)!.bot).toBe(true); g.join(23, 'token-2'); expect(g.seat(23)).toMatchObject({ waiting: true });
   }, 30_000);
   it('a watcher sees the race, gets a kart in the next one, and everybody has a number from 1 to 6', () => {
-    const g = table(5), { room } = g; g.join(1); g.say(1, { t: 'set', s: { races: 3, track: 'meadow' } }); g.start(); g.until('race', 5000); g.go(3000); g.join(2); expect(g.seat(2)).toMatchObject({ waiting: true, id: 7 }); g.go(1000); expect(g.snaps[2]!.length).toBeGreaterThan(7); expect(g.snaps[2]!.length).toBeLessThan(13);
+    const g = table(5), { room } = g; g.join(1); g.say(1, { t: 'set', s: { races: 3, track: TRACK } }); g.start(); g.until('race', 5000); g.go(3000); g.join(2); expect(g.seat(2)).toMatchObject({ waiting: true, id: 7 }); g.go(1000); expect(g.snaps[2]!.length).toBeGreaterThan(7); expect(g.snaps[2]!.length).toBeLessThan(13);
     shorten(room); g.until('load', 200_000); expect(room.s.race).toBe(2); expect(g.ids()).toEqual([1, 2, 3, 4, 5, 6]); expect(room.s.grid).toContain(g.seat(2)!.id); const w = g.got[2]!.filter((m) => m.t === 'welcome'); expect(w.at(-1)).toMatchObject({ me: g.seat(2)!.id });
   }, 30_000);
   it('a bot drives for whoever is gone and hands the wheel back with the first input', () => {
-    const g = table(2), { room } = g; g.join(1); g.say(1, { t: 'set', s: { track: 'meadow', fill: false, races: 1 } }); g.start(); g.until('race', 5000); g.go(11_000); const k = room.world!.byId(1)!; expect(k.speed).toBeGreaterThan(8);
+    const g = table(2), { room } = g; g.join(1); g.say(1, { t: 'set', s: { track: TRACK, fill: false, races: 1 } }); g.start(); g.until('race', 5000); g.go(11_000); const k = room.world!.byId(1)!; expect(k.speed).toBeGreaterThan(8);
     const steer = new Int8Array(128).fill(-100), btn = new Uint8Array(128).fill(KEY.BRAKE); let n = 0; g.go(200, () => { room.binary(1, packInput(room.world!.tick + 4, 6, steer, btn), g.now()); return ++n > 10; }); expect(k.in).toBe(-100); expect(k.btn).toBe(KEY.BRAKE); g.go(4000); expect(k.btn & KEY.BRAKE && k.in === -100).toBeFalsy();
   });
 });
 
 describe('kart room: clock and wire', () => {
   it('makes exactly 60 ticks a second, however uneven the timer is', () => {
-    const { room } = table(); let t = 0; room.join(1, 'token-1', 'A', 0, 0, t); room.message(1, { t: 'set', s: { track: 'meadow' } }, t); room.message(1, { t: 'start' }, t); room.message(1, { t: 'loaded', race: 1 }, t); room.tick(t); const start = room.s.startAt; let seed = 5;
+    const { room } = table(); let t = 0; room.join(1, 'token-1', 'A', 0, 0, t); room.message(1, { t: 'set', s: { track: TRACK } }, t); room.message(1, { t: 'start' }, t); room.message(1, { t: 'loaded', race: 1 }, t); room.tick(t); const start = room.s.startAt; let seed = 5;
     while (t < start + 30_000) { seed = (seed * 16807) % 2147483647; t += 1 + (seed % 45); room.tick(t); if (t > start) { const due = Math.floor((t - start) / MS); expect(due - room.world!.tick).toBeGreaterThanOrEqual(0); expect(due - room.world!.tick).toBeLessThanOrEqual(1); } } expect(room.s.startAt).toBe(start);
     // A machine that slept for ten seconds moves the clock and does not race after it.
     const w = room.world!.tick; t += 10_000; room.tick(t); expect(room.world!.tick - w).toBeLessThan(10); expect(room.s.startAt).toBeGreaterThan(start + 9000);
   });
   it('inputs count at their tick; late presses are not lost; nobody writes into the far future or the past', () => {
-    const g = table(9), { room } = g; g.join(1); g.say(1, { t: 'set', s: { track: 'meadow', items: false } }); g.start(); g.until('race', 5000); const steer = new Int8Array(128), btn = new Uint8Array(128), k = () => room.world!.byId(1)!, tick = () => room.world!.tick;
+    const g = table(9), { room } = g; g.join(1); g.say(1, { t: 'set', s: { track: TRACK, items: false } }); g.start(); g.until('race', 5000); const steer = new Int8Array(128), btn = new Uint8Array(128), k = () => room.world!.byId(1)!, tick = () => room.world!.tick;
     g.go(2000); const t = tick(); for (let i = 1; i <= 5; i++) { steer[(t + i) & 127] = 10 * i; btn[(t + i) & 127] = KEY.GAS; } room.binary(1, packInput(t + 5, 5, steer, btn), g.now()); for (let i = 1; i <= 5; i++) { g.go(17, () => tick() === t + i); expect(k().in).toBe(10 * i); } g.go(200); expect(k().in).toBe(50);
     const u = tick(); btn.fill(0); btn[(u - 3) & 127] = KEY.DRIFT; steer.fill(7); room.binary(1, packInput(u - 1, 4, steer, btn), g.now()); let pressed = 0; g.go(60, () => { if (k().btn & KEY.DRIFT) pressed++; return false; }); expect(pressed).toBe(1); expect(k().in).toBe(7);
     steer.fill(99); room.binary(1, packInput(tick() + 4000, 4, steer, btn), g.now()); room.binary(1, new Uint8Array(3), g.now()); g.go(300); expect(k().in).toBe(7);
   });
   it('packs inputs, events and the head without losing anything', () => {
     const steer = new Int8Array(64), btn = new Uint8Array(64); for (let i = 0; i < 64; i++) { steer[i] = i * 4 - 127; btn[i] = i & 31; } const out: number[][] = []; expect(readInput(packInput(70, 9, steer, btn), (...a) => out.push(a))).toBe(true); expect(out).toEqual(Array.from({ length: 9 }, (_, i) => [62 + i, steer[(62 + i) & 63], btn[(62 + i) & 63]])); expect(readInput(new Uint8Array([1, 0, 0, 0, 0, 1, 5, 5]), () => {})).toBe(false);
-    const ev: Told[] = [{ tick: 498, e: { k: 'light', n: 2 } }, { tick: 499, e: { k: 'start', pid: 3, q: -1 } }, { tick: 499, e: { k: 'boost', pid: 2, by: 'draft' } }, { tick: 500, e: { k: 'hit', pid: 1, by: 6, what: 'comet' } }, { tick: 500, e: { k: 'blast', x: 1.5, y: -2, z: 300, r: 4, what: 'bomb' } }, { tick: 500, e: { k: 'go' } }, { tick: 500, e: { k: 'finish', pid: 5, place: 2, time: 70_000 } }, { tick: 490, e: { k: 'wall', pid: 4, x: 1, y: 2, z: 3, f: 0.5 } }];
+    const ev: Told[] = [{ tick: 498, e: { k: 'light', n: 2 } }, { tick: 499, e: { k: 'start', pid: 3, q: -1 } }, { tick: 499, e: { k: 'boost', pid: 2, by: 'draft' } }, { tick: 500, e: { k: 'hit', pid: 1, by: 6, what: 'comet' } }, { tick: 500, e: { k: 'blast', x: 1.5, y: -2, z: 300, r: 4, what: 'fire' } }, { tick: 500, e: { k: 'zap', pid: 2, to: 5 } }, { tick: 500, e: { k: 'boost', pid: 1, by: 'wheels' } }, { tick: 500, e: { k: 'scrape', pid: 2, side: -1, f: 0.5 } }, { tick: 500, e: { k: 'pins', pid: 6, n: 3, vx: -12.5, vz: 4 } }, { tick: 500, e: { k: 'loop', pid: 4 } }, { tick: 500, e: { k: 'go' } }, { tick: 500, e: { k: 'finish', pid: 5, place: 2, time: 70_000 } }, { tick: 490, e: { k: 'wall', pid: 4, x: 1, y: 2, z: 3, f: 0.5 } }];
     const b = packSnap(500, ev, new Uint8Array([1, 2, 3])); address(b, 300_000, -2.25); const s = readSnap(b)!; expect(s).toMatchObject({ tick: 500, used: 300_000, early: -2.25 }); expect(s.events).toEqual(ev); expect([...s.world]).toEqual([1, 2, 3]); address(b, 1, null); expect(readSnap(b)!.early).toBeNull(); expect(readSnap(new Uint8Array(5))).toBeNull();
   });
   it('sends a driver about 20 snapshots a second and tells each event once', () => {
-    const g = table(6), { room } = g; g.join(1); g.say(1, { t: 'set', s: { track: 'meadow' } }); g.start(); g.until('race', 5000); g.go(1200); g.snaps[1] = []; g.go(9000); const s = g.snaps[1]!.map((b) => readSnap(b)!); expect(s.length).toBeGreaterThan(170); expect(s.length).toBeLessThan(185); const lights = s.flatMap((q) => q.events).filter((q) => q.e.k === 'light' || q.e.k === 'go'); expect(lights.map((q) => q.tick)).toEqual([60, 120, 180, GO_TICK]);
+    const g = table(6), { room } = g; g.join(1); g.say(1, { t: 'set', s: { track: TRACK } }); g.start(); g.until('race', 5000); g.go(1200); g.snaps[1] = []; g.go(9000); const s = g.snaps[1]!.map((b) => readSnap(b)!); expect(s.length).toBeGreaterThan(170); expect(s.length).toBeLessThan(185); const lights = s.flatMap((q) => q.events).filter((q) => q.e.k === 'light' || q.e.k === 'go'); expect(lights.map((q) => q.tick)).toEqual([60, 120, 180, GO_TICK]);
     expect(Math.max(...g.snaps[1]!.map((b) => b.length))).toBeLessThan(2000);
   });
 });

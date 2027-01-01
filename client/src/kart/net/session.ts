@@ -59,7 +59,7 @@ export class Session {
   /** Seconds left in this phase, 0 without a limit. */
   get left() { return this.s?.ends ? Math.max(0, (this.s.ends - this.now()) / 1000) : 0; }
   /** The world as we believe it is now, and our kart in it. Read only. */
-  get world() { return this.sim?.w ?? null; } get kart(): KartState | null { return this.sim && this.mine >= 0 ? this.sim.w.karts[this.mine]! : null; }
+  get world() { return this.sim?.w ?? null; } get car(): KartState | null { return this.sim && this.mine >= 0 ? this.sim.w.karts[this.mine]! : null; }
   send(m: KartClientMsg) { this.link.send(m); }
   /** Call it when the track of the current race can be drawn. */
   loaded() { this.loadedKey = this.key; this.sayLoaded(); }
@@ -250,7 +250,7 @@ export class Session {
     // Rockets carry their speed, so the way back to the tick before is known.
     const T = w.things; while (s.things.length > T.length) this.pool.push(s.things.pop()!); while (s.things.length < T.length) s.things.push(this.pool.pop() ?? ({} as Thing));
     for (let i = 0; i < T.length; i++) { const q = T[i]!, v = Object.assign(s.things[i]!, q), o = this.thingOff.size ? this.thingOff.get(q.id) : undefined, b = q.t > 1 && w.tick ? (1 - a) / HZ : 0; v.x = q.x - q.vx * b + (o ? o[0] : 0); v.y = q.y - q.vy * b + (o ? o[1] : 0); v.z = q.z - q.vz * b + (o ? o[2] : 0); }
-    s.tick = Math.max(0, w.tick - 1 + a); s.dt = dt; s.boxes = w.boxes; s.buttons = w.buttons; s.back = this.back && this.mine >= 0; const k = this.mine >= 0 ? w.karts[this.mine]! : null;
+    s.tick = Math.max(0, w.tick - 1 + a); s.dt = dt; s.boxes = w.boxes; s.seed = w.setup.seed; s.buttons = w.buttons; s.back = this.back && this.mine >= 0; const k = this.mine >= 0 ? w.karts[this.mine]! : null;
     s.mode = phase === 'load' || (w.tick < 45 && k) ? 'intro' : !k ? 'watch' : phase === 'score' || k.done ? 'after' : 'race'; if (s.mode !== 'race') s.back = false; s.me = k ? k.id : this.watched(w); return s;
   }
   private watched(w: World) {

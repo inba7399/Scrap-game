@@ -1,0 +1,3 @@
+import type { KartState } from '../../../../shared/kart/types.ts';
+/** A car that stands still, for the menu. */
+export const IDLE: KartState = { id: 1, paint: 0, car: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, speed: 0, nx: 0, ny: 1, nz: 0, ground: 1, air: 0, path: 0, i: 0, d: 0, m: 0, loop: 0, s: 0, lap: 0, gate: 0, place: 1, done: 0, wrong: 0, steer: 0, drift: 0, charge: 0, tier: 0, slide: 0, boost: 0, push: 0, hop: 0, spin: 0, squash: 0, rescue: 0, safe: 0, shield: 0, gold: 0, zap: 0, draft: 0, item: 0, uses: 0, roll: 0, buttons: 0, in: 0, btn: 0, astray: 0, stuck: 0, back: 0 } as unknown as KartState;

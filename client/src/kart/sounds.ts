@@ -1,163 +1,116 @@
-/** The noises of Patchwork Prix, worked out from formulas: no audio files. Each one is computed once into a short buffer,
- *  so playing it costs a phone almost nothing. Everything sounds like the world looks: wood, tin, string, cardboard, cork.
- *  No browser needed here; audio.ts plays them. */
-import type { KartEvent } from '../../../shared/kart/types.ts';
-export const SR = 28000;
-const TAU = Math.PI * 2;
-/** A sound as a function of the time in seconds, asked for one sample after the other. */
-export type Wave = (t: number) => number;
-type Mode = readonly [ratio: number, decay: number, level: number];
-const noise = () => Math.random() * 2 - 1, k = (v: number): Wave => () => v, dec = (t: number, d: number) => Math.exp(-t / d);
-/** Rises for `a` seconds, then dies away. */
-const env = (t: number, a: number, d: number) => (t < a ? t / a : Math.exp(-(t - a) / d)), glide = (t: number, a: number, b: number, d: number) => b + (a - b) * Math.exp(-t / d);
-/** On for `len` seconds with soft ends. */
-const gate = (t: number, len: number, a = .008, r = .03) => (t < 0 || t > len + r ? 0 : Math.min(1, t / a) * (t > len ? 1 - (t - len) / r : 1));
-const at = (t0: number, f: Wave): Wave => (t) => (t < t0 ? 0 : f(t - t0)), amp = (g: number, f: Wave): Wave => (t) => f(t) * g, mix = (...f: Wave[]): Wave => (t) => { let s = 0; for (const g of f) s += g(t); return s; };
-const soft = (g: number, f: Wave): Wave => (t) => Math.tanh(f(t) * g);
-type Shape = 'sin' | 'saw' | 'sq' | 'tri';
-function osc(freq: Wave, shape: Shape = 'sin'): Wave { let p = 0; return (t) => { p += freq(t) / SR; p -= Math.floor(p); return shape === 'sin' ? Math.sin(p * TAU) : shape === 'saw' ? p * 2 - 1 : shape === 'sq' ? (p < .5 ? 1 : -1) : 1 - 4 * Math.abs(p - .5); }; }
-/** Filter whose frequency may move. */
-function filt(f: Wave, cut: Wave | number, kind: 'low' | 'band' | 'high', q = .8): Wave {
-  let l = 0, b = 0; if (typeof cut === 'number') { const g = 2 * Math.sin(Math.PI * Math.min(cut, 4600) / SR); return (t) => { l += g * b; const h = f(t) - l - q * b; b += g * h; return kind === 'low' ? l : kind === 'band' ? b : h; }; }
-  return (t) => { const g = 2 * Math.sin(Math.PI * Math.min(cut(t), 4600) / SR); l += g * b; const h = f(t) - l - q * b; b += g * h; return kind === 'low' ? l : kind === 'band' ? b : h; };
-}
-const hiss = (cut: Wave | number, kind: 'low' | 'band' | 'high', e: Wave, q = .8): Wave => { const f = filt(noise, cut, kind, q); return (t) => { const g = e(t); return g < 1e-4 && t > .02 ? 0 : f(t) * g; }; };
-const thump = (a: number, b: number, d: number, d2 = d): Wave => { const o = osc((t) => glide(t, a, b, d2)); return (t) => (t > d * 9 ? 0 : o(t) * dec(t, d)); };
-/** Something struck: a few tones, each a ringing filter, which is far cheaper than a sine. */
-function hit(f: number, modes: readonly Mode[], stretch = 1): Wave {
-  const n = modes.length, c = new Float64Array(n), r2 = new Float64Array(n), y1 = new Float64Array(n), y2 = new Float64Array(n), left = Math.max(...modes.map((m) => m[1])) * 5.5 * stretch;
-  modes.forEach(([r, d, a], i) => { const w = (TAU * f * r) / SR, q = Math.exp(-1 / (d * stretch * SR)); if (w > 2.9) return; c[i] = 2 * q * Math.cos(w); r2[i] = q * q; y2[i] = (-a * Math.sin(w)) / q; });
-  return (t) => { if (t > left) return 0; let s = 0; for (let i = 0; i < n; i++) { const y = c[i]! * y1[i]! - r2[i]! * y2[i]!; y2[i] = y1[i]!; y1[i] = y; s += y; } return s; };
-}
-const WOOD: Mode[] = [[1, .045, 1], [2.57, .025, .45], [4.9, .012, .3], [7.3, .007, .15]], HOLLOW: Mode[] = [[1, .05, 1], [1.62, .03, .5], [3.1, .012, .2]], TIN: Mode[] = [[1, .06, 1], [1.47, .05, .7], [2.09, .045, .6], [2.56, .03, .5], [3.9, .018, .4]];
-const BELL: Mode[] = [[1, .3, 1], [2, .24, .4], [2.41, .2, .25], [3, .15, .25], [4.5, .08, .15]], GLASS: Mode[] = [[1, .4, 1], [2.32, .22, .25], [4.25, .1, .15]], TINE: Mode[] = [[1, .42, 1], [2.01, .2, .12], [6.27, .05, .16]], ROD: Mode[] = [[1, .3, 1], [2.02, .16, .25], [5.4, .05, .3], [8.9, .025, .15]];
-/** Plucked string (Karplus and Strong): a burst of noise going round a delay line. */
-function string(f: number, ring: number, bright: number): Wave {
-  const n = Math.max(4, Math.floor(SR / f - .5)), frac = SR / f - .5 - n, line = Float32Array.from({ length: n + 1 }, noise), loss = Math.pow(.001, 1 / (f * ring)); let i = 0, last = 0;
-  for (let r = 0; r < 3; r++) for (let j = 0, p = line[n]!; j <= n; j++) { p = line[j] = p + (line[j]! - p) * bright; }
-  // The part of a sample that is left over is mixed in, so that high notes are in tune too.
-  const m = n + 1; return (t) => { if (t > ring * 1.6) return 0; const a = line[i]!, b = line[(i + 1) % m]!, v = b + (a - b) * frac; line[i] = (last * .5 + v * .5) * loss; last = v; i = (i + 1) % m; return v; };
-}
-/** Humming into paper on a comb. */
-function kazoo(freq: Wave, e: Wave): Wave {
-  // Two humps of a mouth over a buzz, written out in one piece: this one is asked for a lot.
-  const g1 = 2 * Math.sin(Math.PI * 1150 / SR), g2 = 2 * Math.sin(Math.PI * 2500 / SR); let p = 0, l1 = 0, b1 = 0, l2 = 0, b2 = 0, n = 0, w = 0;
-  return (t) => { const g = e(t); if (g <= 0) return 0; if (n++ % 16 === 0) w = freq(t) * (1 + .012 * Math.sin(TAU * 6.1 * t)) / SR; p += w; if (p >= 1) p -= 1; const x = p * 2 - 1, y = x > .45 ? 1 : x < -.45 ? -1 : x * 2.2; l1 += g1 * b1; b1 += g1 * (y - l1 - .55 * b1); l2 += g2 * b2; b2 += g2 * (x - l2 - .5 * b2); return (b1 * .8 + b2 * .5 + Math.sin(p * TAU) * .35) * g; };
-}
-const whistle = (freq: Wave, e: Wave, breath = .12): Wave => { const a = osc(freq), n = filt(noise, (t) => freq(t), 'band', .3); return (t) => { const g = e(t); return g <= 0 ? 0 : (a(t) + n(t) * breath) * g; }; };
-/** Dry cardboard: many small cracks. */
-const crackle = (dens: number, cut: number, e: Wave): Wave => { let g = 0; const f = filt(() => noise() * g, cut, 'band', .9); return (t) => { const v = e(t); if (v < .003) return 0; g *= .985; if (Math.random() < (dens * v) / SR) g = .5 + Math.random() * .5; return f(t) * 1.6; }; };
-/** A row of the same thing at several moments, first to last. len: how long each can be heard at most. */
-const row = (times: number[], make: (i: number) => Wave, len = Infinity): Wave => { const on: [number, Wave][] = []; let n = 0; return (t) => { while (n < times.length && t >= times[n]!) { on.push([times[n]!, make(n)]); n++; } if (on.length && t - on[0]![0] > len) on.shift(); let s = 0; for (const [t0, f] of on) s += f(t - t0); return s; }; };
-const semi = (n: number) => 2 ** (n / 12);
+/** The noises of Die-Cast Dash, worked out from formulas: no audio files. Everything sounds like what one sees: small metal cars, hollow plastic, glass bubbles, rockets.
+ *  Each is computed once into a short buffer, so playing it costs a phone almost nothing. audio.ts plays them. */
+import { type KartEvent, itemOf, type ItemId } from '../../../shared/kart/types.ts';
+import { amp, at, bake, BELL, crackle, dec, drive, env, filt, gate, glide, GLASS, hiss, hit, HOLLOW, k, mix, noise, osc, PLASTIC, reseed, rnd, row, type Samples, semi, STEEL, STONE, TAU, thump, TIN, TINE, type Wave, WOOD } from './dsp.ts';
 
-/** Computes a sound, takes the click off both ends and brings it to full level. */
-export function bake(dur: number, f: Wave): Float32Array<ArrayBuffer> {
-  const n = Math.round(dur * SR), o = new Float32Array(n); let peak = 1e-6;
-  for (let i = 0; i < n; i++) { const v = f(i / SR) * Math.min(1, i / 16, (n - i) / 420); o[i] = v; if (Math.abs(v) > peak) peak = Math.abs(v); } for (let i = 0; i < n; i++) o[i]! /= peak; return o;
-}
-/** A piece without an end: blows run over the end into the beginning, the bed is blended with itself. */
-function loop(dur: number, blows: [t: number, len: number, f: Wave][], bed?: Wave): Float32Array<ArrayBuffer> {
-  const n = Math.round(dur * SR), o = new Float32Array(n), x = Math.round(Math.min(.08, dur / 4) * SR); let peak = 1e-6;
-  if (bed) { const b = new Float32Array(n + x); for (let i = 0; i < n + x; i++) b[i] = bed(i / SR); for (let i = 0; i < n; i++) { const g = i < x ? i / x : 1; o[i] = b[i]! * Math.sqrt(g) + (i < x ? b[n + i]! * Math.sqrt(1 - g) : 0); } }
-  for (const [t, len, f] of blows) { const i0 = Math.round(t * SR), m = Math.round(len * SR); for (let i = 0; i < m; i++) o[(i0 + i) % n]! += f(i / SR) * Math.min(1, i / 12, (m - i) / 200); }
-  for (const v of o) peak = Math.max(peak, Math.abs(v)); for (let i = 0; i < n; i++) o[i]! /= peak; return o;
-}
+const range = (n: number, f: (i: number) => number) => Array.from({ length: n }, (_, i) => f(i));
+const bell = (f: number, g = 1): Wave => amp(g, mix(hit(f, BELL), amp(.1, hiss(4200, 'band', (t) => dec(t, .003))))), tine = (f: number, g = 1): Wave => amp(g, hit(f, TINE));
+/** Small car against something hard: the knock, then the body rings. */
+const metal = (f: number, g = 1, long = 1): Wave => amp(g, mix(hit(f, STEEL, long), amp(.5, hiss(5200, 'band', (t) => dec(t, .004)))));
+/** Two car horns, a little out of tune with each other, like from a toy shop. */
+const honk = (f: number, notes: [step: number, t: number, len: number][]): Wave => mix(...notes.map(([s, t0, len]) => { const p = f * semi(s), a = osc(k(p), 'sq'), b = osc(k(p * 1.262), 'sq'), c = filt((t) => a(t) + b(t) * .8, 1500, 'band', .45), d = filt((t) => a(t) * .4 + b(t) * .3, 3200, 'low', .7); return at(t0, (t) => { const g = gate(t, len, .006, .035); return g ? (c(t) + d(t)) * g : 0; }); }));
+/** Saw brass and bell together: what one hears when something good happens. [half tones, when, how long] */
+const fanfare = (f: number, notes: [step: number, t: number, len: number][]): Wave => mix(...notes.map(([s, t0, len]) => { const p = f * semi(s), v = (t: number) => 1 + .004 * Math.sin(TAU * 5.5 * t) * Math.min(1, t * 3), a = osc((t) => p * .997 * v(t), 'saw'), b = osc((t) => p * 1.004 * v(t), 'saw'), c = filt((t) => a(t) + b(t), (t) => 900 + 3600 * dec(t, .18) + 600, 'low', .7); return at(t0, (t) => { const g = gate(t, len, .012, .07); return g ? c(t) * g : 0; }); }));
+const boom = (deep: number, d: number): Wave => drive(mix(hiss((t) => glide(t, 4200, 180, d * .5), 'low', (t) => env(t, .003, d)), amp(1.2, thump(deep * 3.6, deep, d, d * .35)), amp(1.3, crackle(300, 1700, (t) => dec(t, d * 1.5))), amp(1.2, hiss((t) => glide(t, 2600, 900, d), 'band', (t) => env(t, .002, d * .8)))), 2); // the middle tones are what a phone can play of a bang
+const whoosh = (a: number, b: number, up: number, d: number, q = .45): Wave => hiss((t) => glide(t, a, b, up), 'band', (t) => env(t, up, d), q);
+/** A short jet of flame with a bang at the start. */
+const jet = (bang: number, top: number, d: number): Wave => mix(amp(bang, thump(190, 62, .07, .03)), whoosh(500, top, .05, d), amp(.5, hiss((t) => glide(t, 900, 260, d), 'low', (t) => env(t, .02, d * 1.2))), amp(.35, crackle(240, 2400, (t) => env(t, .02, d))));
+const spark = (d: number): Wave => { const o = osc((t) => 118 + 14 * Math.sin(TAU * 31 * t), 'saw'), f = filt((t) => o(t) + noise() * .7, (t) => 2000 + 1700 * Math.abs(Math.sin(TAU * 21 * t)), 'band', .6); return mix((t) => f(t) * env(t, .003, d) * (Math.sin(TAU * 43 * t) > -.3 ? 1 : .15), amp(.9, crackle(900, 4600, (t) => dec(t, d * 1.2)))); };
+const wet = (n: number, f: number): Wave => row(range(n, (i) => i * .055 + rnd() * .03), (i) => { const o = osc((t) => f + (i * 83) % 190 + 1700 * t); return (t) => o(t) * env(t, .006, .028) * .8; }, .3);
+const clatter = (n: number, every: number, f: number, g = .8): Wave => row(range(n, (i) => every * i ** .92 + rnd() * .02), (i) => metal(f * (1 + ((i * 37) % 11) * .05), g * .86 ** i, .7), .6);
+const notes = (base: number, steps: number[], gap: number, g = .8): Wave => row(steps.map((_, i) => i * gap), (i) => mix(bell(base * semi(steps[i]!), g), tine(base * 2 * semi(steps[i]!), g * .25)), 2);
+const horns: [number, number, number][][] = [[[0, 0, .09], [0, .15, .3]], [[0, 0, .12], [5, .17, .12], [9, .34, .3]], [[0, 0, .07], [0, .1, .07], [0, .2, .07], [7, .3, .28]], [[-3, 0, .5]], [[7, 0, .14], [3, .2, .14], [0, .4, .4]], [[0, 0, .09], [4, .12, .09], [7, .24, .09], [12, .36, .3]], [[12, 0, .05], [12, .08, .05], [12, .16, .05], [12, .24, .12]], [[0, 0, .2], [-2, .26, .2], [0, .52, .3]]];
 
-/* ---------- engines, in the order of KARTS: loudness, playing speed standing and flat out, sound ---------- */
-const chuff = (g: number): Wave => mix(amp(g, hiss((t) => glide(t, 1500, 520, .05), 'band', (t) => env(t, .014, .05), .9)), amp(g * .8, thump(96, 60, .05)));
-export const ENGINES: [level: number, slow: number, fast: number, make: () => Float32Array<ArrayBuffer>][] = [
-  // Boiler Baron: steam, one heavy puff and three light ones, a pipe that rings along.
-  [.27, .55, 1.85, () => loop(.8, [0, 1, 2, 3].map((i) => [i * .2, .19, chuff([1, .6, .8, .55][i]!)] as [number, number, Wave]).concat([[.02, .12, amp(.12, hit(740, TIN))], [.41, .12, amp(.08, hit(880, TIN))]]))],
-  // Acorn Arrow: the spring of a wind-up toy running down through its teeth.
-  [.3, .6, 1.95, () => { const h = osc(k(100), 'tri'), h2 = osc(k(150)); return loop(.4, Array.from({ length: 20 }, (_, i) => [i * .02, .018, amp(.3 + .16 * Math.sin(i * TAU / 20) + (i % 5 ? 0 : .2), hit(i % 2 ? 1500 : 1330, WOOD, .3))] as [number, number, Wave]), (t) => (h(t) * .22 + h2(t) * .15) * (.8 + .2 * Math.sin(TAU * 5 * t))); }],
-  // Patch Wagon: loose boards.
-  [.34, .55, 1.8, () => { const r = filt(noise, 150, 'low', .9); return loop(.9, ([[0, 330, 1], [.11, 470, .45], [.23, 392, .7], [.41, 300, .9], [.5, 523, .4], [.63, 415, .75], [.77, 350, .5]] as const).map(([t, f, g]) => [t, .16, amp(g, hit(f, WOOD, .8))] as [number, number, Wave]), (t) => r(t) * .9); }],
-  // Tea Express: water on the boil and a kettle that begins to sing.
-  [.21, .72, 1.3, () => { const a = osc((t) => 880 * (1 + .006 * Math.sin(TAU * 5 * t))), b = osc((t) => 1320 * (1 + .006 * Math.sin(TAU * 5 * t))), n = filt(noise, 1100, 'band', .5); return loop(1.2, Array.from({ length: 13 }, (_, i) => { const f = 260 + ((i * 97) % 220), o = osc((t) => f * (1 + 6 * t)); return [(i * .0923 + (i % 3) * .011) % 1.2, .07, (t: number) => o(t) * env(t, .008, .018) * .55] as [number, number, Wave]; }), (t) => a(t) * .34 * (.8 + .2 * Math.sin(TAU * 2.5 * t)) + b(t) * .07 + n(t) * .12); }],
-  // Spool Racer: needle down, needle up.
-  [.44, .6, 2, () => { const h = filt(osc(k(116.7), 'saw'), 380, 'low', .9); return loop(.6, Array.from({ length: 12 }, (_, i) => [i * .05 + (i % 2 ? -.008 : 0), .04, amp(i % 2 ? .5 : .85, hit(i % 2 ? 1750 : 1180, TIN, .28))] as [number, number, Wave]), (t) => h(t) * .3); }],
-  // Clog Hopper: a small horse made of one wooden shoe.
-  [.31, .62, 1.75, () => { const r = filt(noise, 120, 'low', .9); return loop(.88, ([[0, 620, 1], [.19, 505, .75], [.44, 640, .9], [.63, 490, .7]] as const).map(([t, f, g]) => [t, .15, amp(g, mix(hit(f, HOLLOW), amp(.3, thump(150, 90, .03))))] as [number, number, Wave]), (t) => r(t) * .5); }],
-];
-/** Tyres in a drift, and the wind in the ears. */
-export const SQUEAL = () => { const a = osc((t) => 620 * (1 + .02 * Math.sin(TAU * 10 * t) + .008 * Math.sin(TAU * 20 * t)), 'tri'), n = filt(noise, 1250, 'band', .35), m = filt(noise, 640, 'band', .25); return loop(.8, [], (t) => a(t) * .22 * (.8 + .2 * Math.sin(TAU * 25 * t)) + n(t) * .3 + m(t) * .4); };
-export const WIND = () => { const n = filt(noise, (t) => 420 + 130 * Math.sin(TAU * t / 1.6), 'band', .8), l = filt(noise, 230, 'low', .9); return loop(1.6, [], (t) => n(t) * .7 + l(t) * .5); };
+/** length; loudness of its loudest moment in decibels; how much the pitch varies; sound. Warnings and what happens to us are loudest, what comes often is soft. */
+export const SOUNDS: Record<string, [dur: number, loud: number, spread: number, make: () => Wave]> = {
+  // Screens: pieces of plastic track that click together.
+  click: [.12, -19, .03, () => mix(hit(1250, PLASTIC), at(.028, amp(.7, hit(820, HOLLOW, .6))))], tick: [.05, -24, .04, () => hit(1900, PLASTIC, .6)], letter: [.09, -20, .08, () => mix(hit(1050, PLASTIC), amp(.3, hiss(3800, 'band', (t) => dec(t, .005))))], back: [.15, -20, .03, () => mix(hit(820, HOLLOW, .6), at(.05, amp(.9, hit(560, HOLLOW, .8))))],
+  pick: [.5, -17, .01, () => mix(metal(760, .5, .6), at(.05, bell(988)), at(.11, bell(1480, .8)))], no: [.34, -18, .01, () => { const a = filt(osc((t) => (t < .14 ? 196 : 155), 'sq'), 1300, 'band', .6); return (t) => a(t) * (gate(t, .1) + gate(t - .14, .14)); }],
+  ...Object.fromEntries(horns.map((v, i) => [`emote:${i}`, [.9, -16, .01, () => honk([392, 440, 370, 330, 415, 494, 523, 349][i]!, v)]])),
 
-/* ---------- effects: length, loudness, how much the pitch varies, sound ---------- */
-const spring = (a: number, b: number, d: number, wob: number, rate: number): Wave => { const w: Wave = (t) => glide(t, a, b, d * .5) + Math.sin(TAU * rate * t) * wob * dec(t, d * 1.2), o = osc(w, 'tri'), o2 = osc((t) => w(t) * 2.01); return (t) => (o(t) + o2(t) * .3) * env(t, .004, d); };
-const pluck = (f: number, ring = .35): Wave => { const s = string(f, ring, .4); return (t) => s(t) * Math.min(1, t / .002); }, tine = (f: number, g = 1): Wave => amp(g, mix(hit(f, TINE), amp(.12, hiss(3000, 'band', (t) => dec(t, .003)))));
-/** A few notes one after the other on a toy trumpet made of paper: [semitones above, when, how long]. */
-const toot = (base: number, notes: [number, number, number][]): Wave => mix(...notes.map(([s, t0, len]) => at(t0, kazoo((t) => base * semi(s) * (1 - .05 * dec(t, .02)), (t) => gate(t, len, .012, .05)))));
-const boom = (deep: number, d: number): Wave => soft(1.9, mix(hiss((t) => glide(t, 2200, 110, d * .5), 'low', (t) => env(t, .003, d)), amp(1.1, thump(deep * 3.4, deep, d, d * .4)), amp(.7, crackle(260, 1500, (t) => dec(t, d * 1.4)))));
-const VOICES: [number, number, number][][] = [[[0, 0, .1], [4, .12, .1], [7, .24, .2]], [[7, 0, .12], [4, .15, .12], [0, .3, .26]], [[0, 0, .07], [0, .1, .07], [7, .2, .24]], [[5, 0, .3]], [[0, 0, .08], [2, .09, .08], [4, .18, .08], [5, .27, .08], [7, .36, .2]], [[3, 0, .14], [2, .17, .14], [1, .34, .14], [0, .51, .34]], [[12, 0, .06], [7, .08, .06], [12, .16, .16]], [[0, 0, .16], [5, .18, .26]]];
-export const SOUNDS: Record<string, [dur: number, level: number, spread: number, make: () => Wave]> = {
-  // screens
-  click: [.09, .4, .03, () => mix(hit(980, WOOD, .5), at(.022, amp(.6, hit(660, WOOD, .5))))], tick: [.05, .4, .03, () => hit(1500, WOOD, .3)], letter: [.09, .42, .08, () => mix(hit(760, WOOD, .5), amp(.4, hiss(2500, 'band', (t) => dec(t, .006))))], back: [.13, .36, .03, () => mix(hit(660, WOOD, .5), at(.05, amp(.8, hit(440, WOOD, .7))))],
-  pick: [.6, .42, .01, () => row([0, .07, .14], (i) => pluck([392, 494, 659][i]!, .3))], no: [.32, .3, .01, () => { const a = filt(osc((t) => (t < .13 ? 165 : 139), 'saw'), 700, 'low', .8); return (t) => a(t) * (gate(t, .1) + gate(t - .13, .14)); }],
-  ...Object.fromEntries(VOICES.map((v, i) => [`emote:${i}`, [.95, .32, .02, () => toot(i % 2 ? 330 : 392, v)]])),
-  // start
-  light: [.55, .5, 0, () => mix(tine(523), amp(.7, hit(520, WOOD)), amp(.3, tine(1046)))], go: [1.3, .62, 0, () => mix(row([0, 0, 0, .02], (i) => tine([1046, 1318, 1568, 2093][i]!, .7)), amp(.6, toot(523, [[0, 0, .5], [4, .01, .5], [7, .02, .5]])), amp(.5, hiss((t) => 3000 + 1500 * t, 'band', (t) => env(t, .01, .16))))],
-  perfect: [.8, .4, 0, () => row([0, .05, .1, .15, .2], (i) => tine([1046, 1318, 1568, 2093, 2637][i]!, .8))], stall: [.6, .4, .03, () => { const o = osc((t) => 640 - 380 * t + 60 * Math.sin(TAU * 17 * t), 'tri'), n = filt(noise, 1300, 'band', .3); return (t) => (o(t) * .5 + n(t) * .4) * env(t, .02, .2); }],
-  // driving
-  hop: [.26, .34, .05, () => spring(210, 420, .07, 40, 24)], land: [.26, .36, .08, () => mix(thump(140, 62, .05), amp(.5, hiss(420, 'low', (t) => dec(t, .03))), at(.014, amp(.22, hit(420, WOOD))), at(.05, amp(.12, hit(610, WOOD))))],
-  wall: [.32, .46, .08, () => mix(thump(170, 80, .045), amp(.8, hiss((t) => glide(t, 1500, 420, .03), 'low', (t) => dec(t, .04))), amp(.5, crackle(420, 1700, (t) => dec(t, .06))))], bump: [.28, .44, .08, () => mix(hit(290, WOOD, 1.2), amp(.5, hit(430, HOLLOW)), at(.03, amp(.3, spring(520, 380, .05, 60, 30))))],
-  tier1: [.45, .3, 0, () => tine(784)], tier2: [.5, .34, 0, () => mix(tine(988), at(.045, tine(1318, .7)))], tier3: [.7, .38, 0, () => mix(tine(1175), at(.045, tine(1568, .8)), at(.09, tine(2349, .7)))],
-  boost: [.62, .5, .04, () => mix(hiss((t) => 500 + 2600 * Math.min(1, t / .16), 'band', (t) => env(t, .05, .15), .5), amp(.35, row([0, .025, .048, .07, .091, .111, .13, .148, .165, .181, .196, .21], (i) => amp(1 - i * .05, hit(900 + i * 70, WOOD, .35)), .1)), amp(.5, thump(150, 70, .1)))],
-  pad: [.62, .46, .03, () => { const o = osc((t) => 300 + 1100 * Math.min(1, t / .24), 'tri'); return mix((t) => o(t) * env(t, .02, .13) * .4, hiss((t) => 700 + 2800 * Math.min(1, t / .2), 'band', (t) => env(t, .06, .14), .45)); }],
-  draft: [.7, .26, .05, () => hiss((t) => 500 + 1500 * Math.sin(Math.PI * Math.min(1, t / .6)), 'band', (t) => Math.sin(Math.PI * Math.min(1, t / .66)) ** 2, .5)], trick: [.6, .36, .02, () => mix(whistle((t) => 620 + 1300 * Math.min(1, t / .22) ** 1.5, (t) => gate(t, .2, .015, .08)), at(.24, tine(1568, .8)), at(.3, tine(2093, .6)))],
-  slip: [.7, .42, .05, () => { const o = osc((t) => 900 - 520 * t + 160 * Math.sin(TAU * 7 * t), 'tri'), n = filt(noise, 1200, 'band', .3); return (t) => (o(t) * .55 + n(t) * .25) * env(t, .03, .24); }],
-  fall: [1.1, .32, .02, () => whistle((t) => 1500 * Math.exp(-1.35 * t), (t) => gate(t, .95, .03, .12) * (.9 + .1 * Math.sin(TAU * 7 * t)))], rescue: [1, .5, .03, () => mix(row(Array.from({ length: 14 }, (_, i) => i * .062), (i) => amp(.7 + .3 * (i % 2), hit(560 + i * 18, WOOD, .4)), .11), amp(.25, whistle((t) => 500 + 420 * t, (t) => gate(t, .85, .1, .1))))],
-  // boxes and things
-  box: [.7, .46, .03, () => mix(crackle(900, 1500, (t) => dec(t, .06)), thump(220, 110, .04), row([.03, .09, .15], (i) => tine([1046, 1318, 1760][i]!, .55)))], roll: [1.36, .3, 0, () => row(Array.from({ length: 17 }, (_, i) => 1.24 * (i / 16) ** 1.35), (i) => mix(hit(880 * semi([0, 4, 7, 12, 7, 4][i % 6]!), WOOD, .4), amp(.35, hit(880 * semi([0, 4, 7, 12, 7, 4][i % 6]!), TINE, .2))), .47)],
-  got: [.7, .44, 0, () => mix(tine(1318), at(.085, tine(1976)), amp(.4, hit(660, WOOD)))], button: [.32, .46, 0, () => mix(pluck(880, .22), amp(.35, hit(1760, WOOD, .4)))],
-  key: [.5, .56, .04, () => row([0, .06, .11, .155, .195, .23, .26], (i) => mix(hit(740 + i * 60, WOOD, .5), amp(.3, hit(1500 + i * 90, TIN, .3))))],
-  rocket: [.7, .5, .06, () => mix(amp(1.1, thump(620, 170, .035, .012)), hiss((t) => glide(t, 3600, 1100, .22), 'band', (t) => env(t, .03, .17), .6), amp(.3, crackle(500, 2600, (t) => dec(t, .2))))],
-  seeker: [.85, .46, .04, () => mix(amp(1, thump(620, 170, .035, .012)), hiss((t) => glide(t, 3400, 1300, .25), 'band', (t) => env(t, .03, .17), .6), amp(.4, whistle((t) => 700 + 500 * t + 120 * Math.sin(TAU * 11 * t), (t) => gate(t - .06, .55, .04, .15), .2)))],
-  comet: [1.2, .5, .03, () => mix(hiss((t) => 1800 + 1500 * t, 'high', (t) => env(t, .06, .28) * (.7 + .3 * Math.random())), amp(.6, whistle((t) => 520 + 1500 * Math.min(1, t / .9) ** 1.6, (t) => gate(t - .1, .85, .1, .15))))],
-  jam: [.5, .5, .08, () => mix(hiss((t) => glide(t, 900, 260, .05), 'low', (t) => env(t, .006, .07)), row([0, .05, .11], (i) => { const o = osc((t) => 170 + i * 60 + 900 * t); return (t) => o(t) * env(t, .01, .035) * .9; }))],
-  bomb: [.95, .4, .02, () => { return row(Array.from({ length: 52 }, (_, i) => (i >> 1) * .034 + (i % 2) * .001), (i) => amp(i > 43 ? .4 : .7, hit(i % 2 ? 2090 : 1660, BELL, .15)), .26); }],
-  shield: [.75, .42, .02, () => mix(hit(1046, BELL), at(.06, amp(.8, hit(1568, BELL))), amp(.3, whistle((t) => 700 + 1500 * t, (t) => env(t, .12, .12))))], shieldoff: [.75, .5, .05, () => row([0, .07, .13, .21, .27, .32], (i) => amp(.85 ** i, hit(1318 * semi(-i * 2.4), TIN)))],
-  gold: [1.3, .46, 0, () => mix(...[0, 4, 7, 12, 16, 19, 24].map((s, i) => at(i * .07, tine(784 * semi(s), .7))), amp(.45, toot(392, [[0, 0, .12], [4, .14, .12], [7, .28, .5]])))],
-  zap: [.8, .62, .04, () => { const a = osc((t) => 104 + 10 * Math.sin(TAU * 29 * t), 'saw'), f = filt((t) => a(t) + noise() * .8, (t) => 1500 + 1600 * Math.abs(Math.sin(TAU * 19 * t)), 'band', .7); return mix((t) => f(t) * env(t, .005, .22) * (Math.sin(TAU * 41 * t) > -.3 ? 1 : .2), amp(.5, crackle(700, 3200, (t) => dec(t, .25)))); }],
-  ink: [.75, .46, .05, () => mix(hiss((t) => glide(t, 1700, 320, .09), 'low', (t) => env(t, .02, .1)), row([.04, .13, .2, .3, .37, .5], (i) => { const o = osc((t) => 230 + ((i * 83) % 190) + 1500 * t); return (t) => o(t) * env(t, .008, .025) * .7; }))],
-  bounce: [.14, .46, .1, () => mix(hit(700, HOLLOW, .7), amp(.6, thump(420, 210, .02)))], hit: [.9, .56, .04, () => { const o = osc((t) => (520 * Math.exp(-1.3 * t)) * (1 + .22 * Math.sin(TAU * 8.5 * t)), 'tri'); return mix(hit(260, WOOD, 1.5), thump(210, 70, .06), (t) => o(t) * env(t, .02, .3) * .45, at(.12, amp(.4, hit(620, TIN))), at(.3, amp(.25, hit(500, TIN)))); }],
-  squash: [.8, .52, .03, () => { const a = filt(osc((t) => 340 - 190 * Math.min(1, t / .3), 'saw'), (t) => 1300 - 700 * t, 'low', .6), b = osc((t) => (340 - 190 * Math.min(1, t / .3)) * 1.5, 'saw'); return mix((t) => (a(t) + b(t) * .15) * gate(t, .34, .02, .2) * .6, thump(150, 60, .07), at(.5, amp(.4, hit(500, WOOD)))); }],
-  gotcha: [.5, .34, .01, () => toot(523, [[0, 0, .07], [7, .1, .22]])], blast: [.9, .5, .07, () => boom(48, .2)], bigblast: [1.5, .56, .04, () => mix(boom(38, .3), row(Array.from({ length: 12 }, (_, i) => .18 + i * .07), (i) => amp(.16, hit(1500 + ((i * 733) % 1700), TINE, .25)), .6))],
-  beep: [.09, .3, 0, () => hit(1318, TINE, .16)],
-  // laps
-  lap: [.9, .46, 0, () => mix(hit(784, BELL), at(.13, hit(1046, BELL)))], best: [1.1, .46, 0, () => mix(hit(784, BELL), at(.1, hit(988, BELL)), at(.2, hit(1318, BELL)), at(.3, tine(2637, .5)))],
-  lastlap: [1.7, .6, 0, () => mix(toot(523, [[0, 0, .09], [0, .13, .09], [0, .26, .09], [4, .39, .24], [0, .68, .09], [4, .81, .09], [7, .94, .5]]), amp(.6, toot(392, [[0, .39, .24], [0, .94, .5]])), row([0, .13, .26, .39, .94], () => amp(.7, hiss(1900, 'band', (t) => dec(t, .035)))))],
-  win: [2.9, .62, 0, () => mix(toot(523, [[0, 0, .12], [4, .16, .12], [7, .32, .12], [12, .48, .3], [9, .84, .14], [11, 1.02, .14], [12, 1.2, 1.1]]), amp(.6, toot(392, [[0, .48, .3], [5, .84, .3], [4, 1.2, 1.1]])), ...[0, 4, 7, 12, 16, 19, 24, 28].map((s, i) => at(1.2 + i * .06, tine(1046 * semi(s % 24), .5))), at(1.2, thump(120, 60, .2)))],
-  good: [2.2, .55, 0, () => mix(toot(440, [[0, 0, .12], [4, .16, .12], [7, .32, .3], [5, .68, .14], [7, .86, .9]]), ...[0, 4, 7, 12].map((s, i) => at(.86 + i * .07, tine(880 * semi(s), .5))))], home: [1.7, .48, 0, () => mix(toot(392, [[4, 0, .16], [2, .2, .16], [0, .4, .16], [2, .6, .16], [0, .8, .6]]), at(.8, tine(784, .5)))],
+  // Start: a lamp goes on with a clunk and a tone; then green.
+  light: [.5, -10, 0, () => { const o = osc(k(587), 'tri'), p = osc(k(1174)); return mix((t) => (o(t) + p(t) * .35) * gate(t, .2, .004, .16), amp(.5, hit(900, PLASTIC))); }],
+  go: [1.1, -9, 0, () => { const o = osc(k(1174), 'tri'), p = osc(k(1760)), q = osc(k(2348)); return mix((t) => (o(t) + p(t) * .5 + q(t) * .25) * gate(t, .55, .004, .35), amp(.5, hit(1200, PLASTIC)), amp(.35, whoosh(1200, 4200, .2, .2))); }],
+  perfect: [1, -13, 0, () => notes(1047, [0, 4, 7, 12], .05)], stall: [.8, -14, .03, () => { const o = osc((t) => 1300 - 500 * t + 70 * Math.sin(TAU * 19 * t), 'tri'), n = filt(noise, 1900, 'band', .2); return mix((t) => (o(t) * .3 + n(t) * 1.3) * env(t, .03, .22) * (.7 + .3 * Math.sin(TAU * 27 * t)), at(.3, amp(.5, thump(150, 60, .07)))); }],
+
+  // Driving.
+  hop: [.16, -22, .06, () => mix(hit(1500, STEEL, .25), at(.02, amp(.6, thump(260, 420, .03))))], land: [.34, -14, .06, () => mix(hit(420, HOLLOW, 1.2), amp(.6, thump(190, 80, .05)), amp(.5, metal(1350, 1, .4)), at(.032, amp(.7, hit(520, HOLLOW))), at(.06, amp(.25, metal(1700, 1, .4))))],
+  /** Front and back wheels over the gap between two pieces of track. */ seam: [.13, -23, .05, () => mix(hit(540, HOLLOW, .6), amp(.35, hit(2100, PLASTIC, .5)), at(.045, amp(.8, hit(470, HOLLOW, .6))), at(.045, amp(.25, hit(1850, PLASTIC, .5))))],
+  wall: [.4, -13, .07, () => mix(hit(300, HOLLOW, 1.4), amp(.7, thump(170, 75, .05)), amp(.6, metal(980, 1, .5)), at(.05, amp(.3, hit(360, HOLLOW))))], bump: [.45, -12, .09, () => mix(metal(1120), amp(.8, metal(1690, 1, .7)), amp(.4, thump(260, 130, .03)), at(.036, amp(.45, metal(1410, 1, .6))))],
+  loop: [1.1, -16, .03, () => { const n = filt(noise, (t) => 500 + 2300 * Math.sin(Math.PI * Math.min(1, t / 1)) ** 2, 'band', .35); return (t) => n(t) * Math.sin(Math.PI * Math.min(1, t / 1.05)) ** 1.5; }],
+  tier1: [.4, -15, 0, () => mix(tine(1047), amp(.35, crackle(500, 4200, (t) => dec(t, .06))))], tier2: [.5, -14, 0, () => mix(tine(1319), at(.05, tine(1568, .9)), amp(.45, crackle(700, 4400, (t) => dec(t, .09))))], tier3: [.7, -13, 0, () => mix(tine(1568), at(.05, tine(2093, .9)), at(.1, tine(2637, .7)), amp(.55, crackle(900, 4600, (t) => dec(t, .13))))],
+  boost: [.8, -13, .04, () => jet(.8, 2600, .2)], start: [.9, -13, .03, () => mix(jet(1, 3000, .24), amp(.4, metal(700, 1, .6)))],
+  pad: [.6, -13, .02, () => { const o = osc((t) => 420 + 1500 * Math.min(1, t / .2), 'saw'), f = filt(o, (t) => 1400 + 3000 * Math.min(1, t / .2), 'low', .5); return mix((t) => f(t) * env(t, .012, .1) * .6, whoosh(900, 3600, .06, .14), at(.1, amp(.35, tine(1760)))); }],
+  /** Two rubber wheels grip the car, whirr and let go. */ wheels: [.95, -12, .02, () => { const m = osc((t) => 150 + 520 * Math.min(1, t / .28) ** 1.5, 'saw'), f = filt(m, (t) => 900 + 2600 * Math.min(1, t / .28), 'low', .6); return mix((t) => f(t) * gate(t, .28, .02, .14) * .7, at(.2, jet(1, 3800, .22)), amp(.3, row(range(7, (i) => i * .034), (i) => hit(620 + i * 60, PLASTIC), .15))); }],
+  turbo: [1, -12, .03, () => mix(jet(1.2, 3400, .28), at(.02, amp(.3, fanfareDown())))], draft: [.7, -20, .05, () => hiss((t) => 700 + 1900 * Math.sin(Math.PI * Math.min(1, t / .6)), 'band', (t) => Math.sin(Math.PI * Math.min(1, t / .66)) ** 2, .4)],
+  trick: [.6, -15, .01, () => { const w = osc((t) => 700 + 1500 * Math.min(1, t / .2) ** 1.5); return mix((t) => w(t) * gate(t, .18, .015, .08) * .6, whoosh(900, 3800, .1, .1), at(.2, bell(1568, .6)), at(.26, bell(2093, .5))); }],
+  slip: [.8, -14, .04, () => mix((() => { const n = filt(noise, 1300, 'band', .12), o = osc((t) => 1250 - 480 * t + 90 * Math.sin(TAU * 8 * t), 'tri'); return (t: number) => (n(t) * 1.8 + o(t) * .3) * env(t, .03, .24); })(), amp(.5, wet(4, 300)))],
+  fall: [1, -15, .02, () => { const o = osc((t) => 1500 * Math.exp(-1.5 * t), 'tri'); return mix((t) => o(t) * gate(t, .85, .03, .12) * .7, amp(.6, hiss((t) => 2400 * Math.exp(-1.6 * t), 'band', (t) => gate(t, .85, .1, .1)))); }],
+  /** A hand puts the car back: motor, clack, ding. */ rescue: [1.1, -15, .01, () => { const o = osc((t) => 320 + 120 * t, 'saw'), f = filt(o, 1700, 'band', .5); return mix((t) => f(t) * gate(t, .5, .05, .05) * (.8 + .2 * Math.sin(TAU * 24 * t)) * .6, at(.56, metal(820, .7, .7)), at(.57, hit(430, HOLLOW)), at(.68, bell(1319, .5))); }],
+  up: [.34, -16, 0, () => mix(bell(1175, .8), at(.075, bell(1568)))], down: [.38, -17, 0, () => mix(bell(988, .8), at(.085, bell(740)))],
+
+  // Bubbles, gold wheels, power-ups.
+  box: [.75, -12, .04, () => mix(hit(1900, GLASS, .7), amp(1.1, thump(340, 900, .025)), amp(.6, hiss(5200, 'band', (t) => dec(t, .012))), row([.03, .07, .1, .15, .19, .25], (i) => hit([2637, 3136, 3951, 2960, 4186, 3520][i]!, GLASS, .6 - i * .05), .6))], roll: [.42, -20, 0, () => row(range(7, (i) => i * .055), (i) => hit(1320 * semi([0, 4, 7, 12, 7, 4, 12][i]!), PLASTIC), .2)],
+  got: [.6, -15, 0, () => mix(bell(1319, .8), at(.07, bell(1976)), amp(.5, hit(900, PLASTIC)))], button: [.4, -18, 0, () => mix(bell(1568, .9), at(.028, bell(2349, .6)), amp(.3, metal(3100, 1, .3)))],
+  rocket: [.9, -12, .05, () => mix(amp(1.2, thump(520, 130, .05, .016)), whoosh(4600, 1500, .03, .24), amp(.5, crackle(420, 3000, (t) => dec(t, .22))))], seeker: [1, -12, .03, () => { const o = osc((t) => 900 + 700 * t + 130 * Math.sin(TAU * 13 * t), 'tri'); return mix(amp(1.1, thump(520, 130, .05, .016)), whoosh(4200, 1700, .03, .2), (t) => o(t) * gate(t - .08, .55, .03, .15) * .5); }],
+  comet: [1.5, -11, .02, () => { const o = osc((t) => 380 + 1500 * Math.min(1, t / 1.1) ** 1.7, 'saw'), f = filt(o, 2600, 'low', .6); return mix(amp(1.2, thump(300, 60, .12, .05)), hiss((t) => 1600 + 2600 * t, 'band', (t) => env(t, .05, .38), .3), (t) => f(t) * gate(t - .1, .95, .15, .2) * .35, amp(.5, crackle(500, 2600, (t) => dec(t, .5)))); }],
+  fire: [.9, -12, .04, () => mix(amp(1.1, thump(240, 70, .09)), hiss((t) => glide(t, 2600, 420, .2), 'low', (t) => env(t, .05, .24)), amp(.9, crackle(380, 1500, (t) => dec(t, .3))))], slime: [.6, -13, .06, () => mix(hiss((t) => glide(t, 1700, 380, .06), 'low', (t) => env(t, .006, .07)), wet(5, 240))],
+  shield: [.9, -13, .01, () => { const a = osc((t) => 330 + 660 * Math.min(1, t / .3), 'saw'), f = filt(a, (t) => 700 + 3200 * Math.min(1, t / .3), 'band', .35); return mix((t) => f(t) * env(t, .2, .16), at(.16, bell(1319, .5)), at(.2, bell(1976, .4))); }], shieldoff: [.8, -11, .03, () => mix(hit(1480, GLASS, 1.2), amp(.8, hiss(4800, 'band', (t) => dec(t, .03))), row(range(9, (i) => .03 + i * .045), (i) => hit(1800 + (i * 977) % 2400, GLASS, .6 * .85 ** i), .5), amp(.6, thump(200, 90, .05)))],
+  gold: [1.4, -11, 0, () => mix(amp(.9, jet(1, 3600, .3)), fanfare(523, [[0, 0, .1], [4, .1, .1], [7, .2, .1], [12, .3, .5], [16, .3, .5]]))], zap: [.8, -11, .03, () => mix(spark(.2), amp(.8, thump(900, 90, .04, .012)))], fizzle: [.4, -17, .03, () => mix(spark(.05), at(.08, amp(.6, hit(330, PLASTIC))))],
+  storm: [1.9, -10, .02, () => mix(spark(.14), amp(1.1, drive(mix(hiss((t) => glide(t, 3600, 210, .35), 'low', (t) => env(t, .01, .5) * (.75 + .25 * Math.sin(TAU * 7 * t))), amp(1.1, thump(130, 42, .4)), amp(1.1, hiss((t) => glide(t, 2400, 800, .3), 'band', (t) => env(t, .01, .3))), crackle(160, 1300, (t) => dec(t, .6))), 1.8)))],
+  bounce: [.2, -16, .08, () => mix(metal(1900, 1, .5), amp(.9, hit(480, HOLLOW)))],
+
+  // What happens to cars.
+  hit: [1.1, -10, .04, () => { const o = osc((t) => 900 * Math.exp(-1.2 * t) * (1 + .15 * Math.sin(TAU * 7 * t)), 'tri'); return mix(metal(760, 1.1, 1.3), amp(1.1, thump(230, 65, .08)), at(.08, clatter(6, .1, 1100, .6)), (t) => o(t) * env(t, .04, .25) * .22); }], burnt: [1.2, -10, .04, () => mix(boom(60, .16), at(.14, clatter(6, .11, 900, .5)))], shocked: [.9, -11, .03, () => mix(spark(.22), at(.1, clatter(4, .12, 1300, .35)))],
+  flat: [.9, -10, .03, () => { const o = filt(osc((t) => 430 - 270 * Math.min(1, t / .2), 'saw'), 1900, 'low', .6); return mix(metal(520, 1.2, .7), amp(1.2, thump(170, 55, .1)), (t) => o(t) * gate(t, .2, .01, .12) * .4, at(.42, amp(.5, hit(620, TIN))), at(.55, amp(.35, hit(560, TIN)))); }], gotcha: [.4, -16, 0, () => mix(bell(1047, .7), at(.06, bell(1397, .8)), at(.12, bell(2093, .7)))],
+  blast: [1, -11, .06, () => boom(58, .15)], fireblast: [1.2, -10, .05, () => mix(boom(50, .2), amp(.6, crackle(420, 1300, (t) => env(t, .05, .3))))], bigblast: [2, -9, .03, () => mix(boom(40, .34), amp(.5, spark(.1)), at(.2, amp(.5, row(range(10, (i) => i * .09), (i) => hit(1700 + (i * 733) % 1900, GLASS, .6 * .88 ** i), .5))))],
+  /** Something hunts us. */ beep: [.1, -9, 0, () => { const o = osc(k(1976), 'sq'), p = osc(k(2637)); return (t) => (o(t) * .5 + p(t)) * gate(t, .06, .003, .025); }],
+  pins: [1.2, -11, .03, () => mix(amp(.8, thump(240, 110, .05)), row([0, .012, .03, .05, .075, .1, .13, .18, .22, .29, .36, .46, .55, .7], (i) => amp(.95 ** i * (i > 9 ? .6 : 1), hit(820 + (i * 271) % 560, STONE, 2.2)), .5))],
+
+  // Laps and the end.
+  lap: [.9, -13, 0, () => mix(bell(880), at(.11, bell(1319)))], best: [1.2, -12, 0, () => notes(880, [0, 4, 7, 12], .09)], lastlap: [1.6, -9, 0, () => mix(fanfare(659, [[0, 0, .07], [0, .12, .07], [0, .24, .07], [5, .36, .2], [0, .6, .07], [5, .72, .07], [12, .84, .5]]), amp(.7, fanfare(494, [[0, .36, .2], [5, .84, .5]])), amp(.5, row([0, .12, .24, .36, .6, .72, .84], () => hiss(2600, 'band', (t) => dec(t, .03)))))],
+  win: [3, -9, 0, () => mix(fanfare(523, [[0, 0, .11], [0, .15, .11], [0, .3, .11], [5, .45, .3], [7, .8, .3], [4, 1.15, .11], [9, 1.3, .14], [12, 1.48, 1]]), amp(.7, fanfare(392, [[0, .45, .3], [3, .8, .3], [9, 1.48, 1]])), at(1.48, amp(.5, notes(1047, [0, 4, 7, 12, 16, 19, 24], .07, .7))), at(1.48, amp(.9, boom(60, .2))))], good: [2.2, -11, 0, () => mix(fanfare(494, [[0, 0, .11], [0, .15, .11], [5, .3, .3], [4, .66, .14], [9, .84, .7]]), at(.84, amp(.4, notes(988, [0, 5, 9, 12], .07, .7))))], home: [1.5, -13, 0, () => mix(fanfare(440, [[5, 0, .14], [3, .18, .14], [0, .36, .6]]), at(.36, amp(.3, bell(880))))],
+
+  // What stands and swings in the rooms (cues.ts). They begin a little before the thing is nearest.
+  'swing:lamp': [.7, -15, .05, () => { const o = osc((t) => 620 + 130 * Math.sin(Math.PI * Math.min(1, t / .5)), 'tri'); return mix(amp(.7, hiss((t) => 500 + 1200 * Math.sin(Math.PI * Math.min(1, t / .5)), 'band', (t) => Math.sin(Math.PI * Math.min(1, t / .55)) ** 2, .4)), (t) => o(t) * Math.sin(Math.PI * Math.min(1, t / .5)) ** 2 * (Math.sin(TAU * 31 * t) > 0 ? .2 : .06)); }],
+  'swing:hook': [.8, -14, .05, () => mix(hiss((t) => 260 + 700 * Math.sin(Math.PI * Math.min(1, t / .55)), 'band', (t) => Math.sin(Math.PI * Math.min(1, t / .6)) ** 2, .4), row([.05, .14, .2, .31, .4, .52], (i) => metal(1500 + (i * 313) % 700, .3, .5), .4))], 'swing:disco': [.8, -15, .04, () => mix(hiss((t) => 900 + 2200 * Math.sin(Math.PI * Math.min(1, t / .5)), 'band', (t) => Math.sin(Math.PI * Math.min(1, t / .55)) ** 2, .5), row(range(12, (i) => i * .045), (i) => hit(2500 + (i * 691) % 2600, GLASS, .28), .4))],
+  'swing:claw': [.8, -14, .04, () => { const o = osc((t) => 290 + 170 * Math.sin(Math.PI * Math.min(1, t / .6)), 'saw'), f = filt(o, 1700, 'band', .45); return mix((t) => f(t) * gate(t, .5, .08, .15) * .8, row([.12, .2, .3, .38], (i) => metal(1300 + i * 190, .4, .5), .4)); }],
+  /** Teeth chatter: get out. */ 'bite:warn': [.68, -11, .01, () => { const g = osc((t) => 92 + 50 * t, 'saw'), f = filt((t) => g(t) + noise() * .25, 900, 'band', .5); return mix((t) => f(t) * gate(t, .56, .05, .05) * (.65 + .35 * Math.sin(TAU * 16 * t)) * 1.6, row(range(9, (i) => i * .062), (i) => hit(1500 + (i % 2) * 260, STONE, 1.4), .2)); }], 'bite:snap': [.5, -9, .02, () => mix(at(.05, mix(hit(620, STONE, 3), amp(1.2, thump(180, 62, .08)), amp(.7, hit(1450, STONE, 2)))), amp(.5, whoosh(600, 2200, .05, .03)), at(.13, amp(.35, hit(500, STONE, 2))))],
+  'rex:roar': [1.05, -10, .03, () => { const p = (t: number) => 128 + 150 * Math.sin(Math.PI * Math.min(1, t / .7)) + 16 * Math.sin(TAU * 27 * t), o = osc(p, 'saw'), o2 = osc((t) => p(t) * 1.52, 'saw'), src = drive((t) => o(t) + o2(t) * .5 + noise() * .55, 1.6), a = filt(src, (t) => 620 + 560 * Math.sin(Math.PI * Math.min(1, t / .7)), 'band', .35), b = filt(src, 2100, 'band', .5); return (t) => (a(t) * 1.3 + b(t) * .7) * gate(t, .72, .05, .25); }], 'rex:snap': [.8, -9, .02, () => mix(hit(540, STONE, 3), amp(1.4, thump(130, 44, .14)), amp(.9, hit(1300, STONE, 2)), amp(.6, boom(50, .07)))],
+  'drop:ball': [.35, -14, .05, () => { const o = osc((t) => glide(t, 420, 210, .06)); return mix((t) => o(t) * env(t, .003, .07), amp(.5, hit(520, HOLLOW))); }], 'drop:tyre': [.35, -14, .05, () => mix(thump(210, 92, .07), amp(.9, hiss(900, 'band', (t) => dec(t, .035))), amp(.4, hit(640, HOLLOW)))], 'drop:tin': [.6, -12, .05, () => mix(hit(560, TIN, 1.6), at(.09, amp(.6, hit(610, TIN, 1.2))), at(.16, amp(.35, hit(640, TIN))))], 'drop:bowl': [.45, -12, .04, () => mix(hit(320, STONE, 2.4), amp(1.2, thump(160, 70, .08)), amp(.5, hit(700, WOOD)))],
+  'crash:ball': [.6, -11, .04, () => { const o = osc((t) => 300 + 260 * Math.sin(TAU * 9 * t) * dec(t, .15), 'tri'); return mix((t) => o(t) * env(t, .004, .14), amp(.9, hit(480, HOLLOW, 1.3))); }], 'crash:lamp': [.7, -11, .03, () => mix(hit(690, BELL, .7), hit(1040, TIN, 1.4), amp(.5, thump(200, 110, .04)))], 'crash:hook': [.9, -10, .03, () => mix(metal(430, 1, 2), metal(1230, .5), amp(.9, thump(160, 70, .07)))], 'crash:tyre': [.5, -11, .05, () => mix(thump(250, 90, .1), amp(.9, hiss(1100, 'low', (t) => dec(t, .05))), amp(.4, metal(900, 1, .5)))],
+  'crash:tin': [.8, -10, .04, () => mix(hit(470, TIN, 2.2), at(.07, amp(.7, hit(540, TIN, 1.6))), at(.18, amp(.4, hit(600, TIN))), amp(.7, thump(200, 90, .05)))], 'crash:bowl': [.7, -10, .03, () => mix(hit(410, STONE, 4), metal(860, .8), amp(1.2, thump(180, 58, .1)))], 'crash:disco': [.9, -10, .03, () => mix(hit(1250, GLASS), amp(.7, metal(900, 1, .6)), row(range(10, (i) => .02 + i * .05), (i) => hit(2300 + (i * 877) % 2700, GLASS, .5 * .86 ** i), .5))], 'crash:claw': [.8, -10, .03, () => mix(metal(640, 1, 1.3), at(.05, metal(1480, .6)), at(.13, metal(1120, .4)), amp(.7, thump(190, 80, .06)))],
+  'crash:shark': [.8, -9, .02, () => mix(hit(560, STONE, 3.5), metal(700, .9), amp(1.2, thump(160, 55, .11)), at(.1, clatter(4, .09, 1200, .4)))], 'crash:rex': [.9, -9, .02, () => mix(hit(480, STONE, 3.5), metal(590, .9, 1.2), amp(1.4, thump(140, 45, .14)), at(.12, clatter(4, .1, 1000, .4)))],
 };
+function fanfareDown(): Wave { const o = osc((t) => 880 * semi(-5 * Math.min(1, t / .5)), 'saw'), f = filt(o, 2400, 'low', .7); return (t) => f(t) * env(t, .02, .22); }
+export const noise1 = (name: string): Samples => { reseed(name); const [dur, loud, , make] = SOUNDS[name]!; return bake(dur, loud, make()); };
+export const spreadOf = (name: string) => SOUNDS[name]?.[2] ?? 0;
 
-/* ---------- instruments of the toy orchestra ---------- */
-/** length; loudness; can be held; sound at a pitch. The drums have no pitch. */
-export const BAND: Record<string, [dur: number, level: number, held: boolean, make: (f: number) => Wave]> = {
-  box: [1.3, .5, false, (f) => tine(f)], piano: [1, .5, false, (f) => mix(hit(f, ROD), amp(.25, hit(330, WOOD, .4)))], glock: [1.1, .36, false, (f) => hit(f, BELL)],
-  pizz: [.5, .62, false, (f) => { const s = string(f, .42, .36), b = osc(k(f)); return (t) => s(t) * dec(t, .22) + b(t) * .3 * env(t, .003, .06); }], bass: [.9, .8, false, (f) => { const s = string(f, .9, .24), b = osc(k(f)); return filt((t) => s(t) * dec(t, .4) + b(t) * .7 * env(t, .008, .2), 1100, 'low', 1); }],
-  clar: [1.4, .46, true, (f) => { const p = osc((t) => f * (1 + (t > .22 ? .0035 * Math.sin(TAU * 5.2 * t) : 0) - .02 * dec(t, .02))), n = filt(noise, k(Math.min(4000, f * 3)), 'band', .4); return (t) => { const s = p(t), s3 = 3 * s - 4 * s * s * s, a = Math.min(1, t / .035); return (s + s3 * .42 * a + Math.tanh(s * 3) * .28 * a + n(t) * .05) * a * (.75 + .25 * dec(t, .5)); }; }],
-  kazoo: [1.2, .34, true, (f) => kazoo((t) => f * (1 - .03 * dec(t, .025)), (t) => Math.min(1, t / .02) * (.8 + .2 * dec(t, .3)))], whistle: [1.2, .4, true, (f) => whistle((t) => f * (1 + (t > .15 ? .008 * Math.sin(TAU * 5.6 * t) : 0) - .04 * dec(t, .02)), (t) => Math.min(1, t / .03) * (.85 + .15 * dec(t, .3)))],
-  glass: [1.6, .4, true, (f) => { const a = osc(k(f)), b = osc(k(f * 1.004)), c = osc(k(f * 2.0)); return (t) => (a(t) + b(t) * .7 + c(t) * .12) * Math.min(1, t / .05) * dec(t, .9); }], reed: [.8, .3, true, (f) => { const a = osc(k(f * .997), 'saw'), b = osc(k(f * 1.003), 'saw'); return filt((t) => (a(t) + b(t)) * Math.min(1, t / .025), 1500, 'low', .9); }],
-  kick: [.26, .8, false, () => mix(thump(130, 56, .07, .025), amp(.12, hit(240, WOOD)))], brush: [.16, .34, false, () => hiss(2700, 'band', (t) => env(t, .02, .04), .9)], snap: [.2, .5, false, () => mix(hiss(2100, 'band', (t) => dec(t, .045), .9), amp(.4, thump(230, 170, .03)))], roll: [.2, .3, false, () => hiss(2400, 'band', (t) => env(t, .05, .05), .9)],
-  shake: [.08, .3, false, () => hiss(4400, 'high', (t) => env(t, .008, .016))], hi: [.1, .4, false, () => hit(1150, WOOD, .7)], lo: [.12, .45, false, () => hit(760, WOOD, .8)], tri: [.9, .2, false, () => hit(3950, [[1, .3, 1], [1.49, .2, .6], [2.31, .1, .4]])], spoon: [.12, .34, false, () => mix(hit(1700, TIN, .4), at(.018, amp(.6, hit(1850, TIN, .4))))],
-  pan: [.6, .26, false, () => hit(520, [[1, .16, 1], [1.83, .12, .6], [2.7, .08, .5], [4.1, .04, .3]])], tick: [.06, .4, false, () => hit(1650, WOOD, .35)], tock: [.08, .44, false, () => hit(1120, WOOD, .45)], clank: [.3, .3, false, () => hit(640, TIN, 1.2)], cym: [.9, .22, false, () => hiss(4300, 'high', (t) => env(t, .004, .22))],
-};
-
-/** Which noise belongs to an event: name, loudness, playing speed. null: none. `score`: the event was our doing to somebody else. */
-export function soundOf(e: KartEvent, mine: boolean, score = false): [name: string, gain: number, rate: number] | null {
+/** 3: a warning, it always comes through and pushes the music down. 2: our own doing. 1: somebody else's. 0: little things. */
+export type Rank = 0 | 1 | 2 | 3;
+export interface Heard { name: string; gain: number; rate: number; rank: Rank; /** Seconds for which the music steps back, and how far down. */ duck?: [seconds: number, to: number] }
+const USE: Partial<Record<ItemId, string>> = { rocket: 'rocket', rockets: 'rocket', seeker: 'seeker', fire: 'fire', comet: 'comet', slime: 'slime', slimes: 'slime' };
+/** Which noise belongs to an event; null: none. mine: our car is in it. score: it was our doing to somebody else. crash: what the thing on the track sounds like that hit us. */
+export function soundOf(e: KartEvent, mine: boolean, score = false, crash?: string): Heard | null {
+  const o = (name: string, gain = 1, rate = 1, rank: Rank = mine ? 2 : 1, duck?: [number, number]): Heard => ({ name, gain, rate, rank, duck });
   switch (e.k) {
-    case 'light': return ['light', .9, 1]; case 'go': return ['go', 1, 1];
-    case 'start': return !mine ? null : e.q === 2 ? ['perfect', 1, 1] : e.q < 0 ? ['stall', 1, 1] : e.q ? ['pad', .6, 1] : null;
-    case 'hop': return ['hop', mine ? .8 : .4, 1]; case 'land': return ['land', mine ? .8 : .4, 1]; case 'trick': case 'rescue': case 'fall': case 'shieldoff': case 'slip': case 'gold': return [e.k, 1, 1]; case 'shieldup': return ['shield', mine ? 1 : .6, 1];
-    case 'drift': return null; case 'tier': return mine && e.n > 0 ? [`tier${Math.min(3, e.n)}`, 1, 1] : null;
-    case 'boost': return e.by === 'gold' ? null : e.by === 'pad' ? ['pad', 1, 1] : e.by === 'draft' ? (mine ? ['draft', 1, 1] : null) : ['boost', e.by === 'trick' ? .8 : 1, 1];
-    case 'box': return ['box', mine ? 1 : .5, 1]; case 'got': return mine ? ['got', 1, 1] : null; case 'button': return mine ? ['button', 1, 1 + Math.min(10, e.n) * .045] : null;
-    case 'use': { const n = ['', 'key', 'key', 'rocket', 'rocket', 'seeker', 'comet', 'jam', 'bomb'][e.item]; return n ? [n, 1, 1] : null; }
-    case 'wall': return ['wall', .25 + .75 * Math.min(1, e.f), 1]; case 'bump': return ['bump', .3 + .7 * Math.min(1, e.f), 1];
-    case 'hit': return score ? ['gotcha', 1, 1] : e.what === 'zap' ? null : e.what === 'jam' ? ['slip', 1, 1] : e.what === 'squash' ? ['squash', 1, 1] : ['hit', 1, 1];
-    case 'blast': return e.what === 'comet' ? ['bigblast', 1, 1] : ['blast', e.what === 'bomb' ? 1 : .75, e.what === 'bomb' ? .85 : 1.1]; case 'bounce': return ['bounce', .8, 1]; case 'zap': case 'ink': return [e.k, 1, 1];
-    case 'lap': return mine ? ['lap', 1, 1] : null; case 'finish': return mine ? [e.place === 1 ? 'win' : e.place <= 3 ? 'good' : 'home', 1, 1] : null;
+    case 'light': return o('light', 1, 1, 3, [.5, .35]); case 'go': return o('go', 1, 1, 3);
+    case 'start': return !mine ? null : e.q === 2 ? o('perfect') : e.q < 0 ? o('stall') : null; // the jet belongs to the boost that comes with it
+    case 'hop': return mine ? o('hop', 1, 1, 0) : null; case 'land': return o('land', mine ? 1 : .6, 1, mine ? 2 : 0); case 'loop': return mine ? o('loop', 1, 1, 0) : null;
+    case 'trick': case 'fall': case 'slip': return o(e.k); case 'rescue': return mine ? o('rescue') : null; case 'shieldup': return o('shield', mine ? 1 : .7); case 'shieldoff': return o('shieldoff', 1, 1, mine ? 3 : 1); case 'gold': return o('gold', 1, 1, mine ? 2 : 1, mine ? [.8, .5] : undefined);
+    case 'drift': return mine ? o('hop', .7, 1.3, 0) : null; case 'tier': return mine && e.n > 0 ? o(`tier${Math.min(3, e.n)}`) : null; case 'scrape': return null; case 'pins': return o('pins');
+    case 'boost': switch (e.by) {
+      case 'gold': return null; case 'pad': case 'wheels': case 'turbo': case 'start': return e.by === 'start' && mine ? o('start', 1, 1) : o(e.by, 1); case 'draft': return mine ? o('draft') : null;
+      case 'trick': return o('boost', .8, 1.12); case 'drift': return o('boost');
+    } return null;
+    case 'box': return o('box', mine ? 1 : .6); case 'got': return mine ? o('got') : null; case 'button': return mine ? o('button', 1, 1 + Math.min(10, e.n) * .035, 0) : null;
+    case 'use': { const n = USE[itemOf(e.item)!]; return n ? o(n) : null; }
+    case 'wall': return o('wall', .35 + .65 * Math.min(1, e.f), 1.12 - .2 * Math.min(1, e.f)); case 'bump': return o(!e.other && crash ? crash : 'bump', .35 + .65 * Math.min(1, e.f), 1.1 - .15 * Math.min(1, e.f));
+    case 'hit': { if (score) return o('gotcha', 1, 1, 2); const r: Rank = mine ? 3 : 1, d: [number, number] | undefined = mine ? [.7, .45] : undefined; return e.what === 'slime' ? o('slip', 1, 1, r) : e.what === 'zap' || e.what === 'storm' ? o('shocked', 1, 1, r, d) : e.what === 'fire' || e.what === 'comet' ? o('burnt', 1, 1, r, d) : e.what === 'squash' ? o(crash ?? 'flat', 1, 1, r, d) : e.what === 'hazard' ? o(crash ?? 'hit', 1, 1, r, d) : o('hit', 1, 1, r, d); }
+    case 'blast': return e.what === 'comet' ? o('bigblast', 1, 1, 2) : o(e.what === 'fire' ? 'fireblast' : 'blast', 1, 1, 1); case 'bounce': return o('bounce', 1, 1, 0);
+    case 'zap': return e.to ? o('zap') : mine ? o('fizzle') : null; case 'storm': return o('storm', 1, 1, 3, [1, .4]);
+    case 'lap': return mine ? o('lap') : null; case 'finish': return mine ? o(e.place === 1 ? 'win' : e.place <= 3 ? 'good' : 'home', 1, 1, 3, [e.place === 1 ? 2.8 : 1.9, .2]) : null;
   }
 }
+/** In the order in which they will be needed. */
+export const FIRST = ['click', 'pick', 'back', 'letter', 'tick', 'no'], SOON = ['light', 'go', 'land', 'seam', 'bump', 'wall', 'boost', 'start', 'perfect', 'hop', 'tier1', 'tier2', 'tier3', 'pad', 'wheels', 'box', 'roll', 'got', 'button', 'up', 'down', 'loop', 'trick', 'beep', 'hit', 'rocket', 'blast', 'zap', 'shocked', 'slip', 'shield', 'shieldoff', 'storm'];
